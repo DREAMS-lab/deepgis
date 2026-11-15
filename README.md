@@ -1,5 +1,7 @@
 # DeepGIS
 
+**Deprecated — moved to [DeepGIS XR](https://github.com/Earth-Innovation-Hub/deepgis-xr).**
+
 DeepGIS is an annotation tool for images like cameratraps, UAV imagery, satellite images.
 It is widely used for annotation, learning and introspection of semantic maps.
 
@@ -76,4 +78,4 @@ This project is derived from [AgDSS](https://github.com/Trefo/agdss)
 [Apache License 2.0](https://github.com/DREAMS-lab/deepgis/blob/master/LICENSE)
 
 ## Project Status
-Active 
+Deprecated. Moved to [DeepGIS XR](https://github.com/Earth-Innovation-Hub/deepgis-xr). 
