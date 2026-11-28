@@ -36,7 +36,10 @@ Live Robots, and Immersive Exploration}
 \author{Jnaneshwar~Das%
 \thanks{J.~Das is with the Earth Innovation Hub and the DREAMS Lab, School of Earth and Space
 Exploration, Arizona State University, Tempe, AZ, USA (e-mail: jdas@earthinnovationhub.org).}%
-\thanks{Technical report, version of 23 November 2026. It describes the system deployed at
+\thanks{Technical report, version of 28 November 2026. The world-model formalism in
+Section~\ref{sec:world} matches the deployed factor graph, including the registration of a rover
+reading to the entity under its laser. Measurements of that model on Tempe
+are in a companion report~\cite{tempe2026}. It describes the system deployed at
 \url{https://deepgis.org} and the open-source code at
 \url{https://github.com/Earth-Innovation-Hub/deepgis-xr}. Unless stated otherwise, the results are
 single runs on the live system or in simulation, not rates.}}
@@ -44,7 +47,10 @@ single runs on the live system or in simulation, not rates.}}
 \maketitle
 
 \begin{abstract}
-DeepGIS is a web geospatial platform that puts a 3D globe of the Earth, the Moon and ten other
+DeepGIS is a geospatial mission operations system for field science and exploration. It does for
+a field site what a mission's ground system does for a spacecraft: plans are made and checked, a
+person approves each command it proposes, telemetry arrives over a thin link, and the record of what was seen
+is kept with its dates. It puts a 3D globe of the Earth, the Moon and ten other
 planetary bodies, open-vocabulary vision models, live robots and their digital twins, and an
 immersive virtual-reality cockpit behind one plain-language interface. A user types or says a
 request such as ``fly to Yuma at 8000\,m and show NDVI'' or ``what changed here since April?''.
@@ -57,16 +63,23 @@ The central technical contribution is a spatiotemporal world model. Each capture
 is turned into a scene graph by fusing several detectors under one urban taxonomy, and stored
 as evidence in a bitemporal factor graph in PostGIS. Every world object carries a category variable
 and an existence chain. Category beliefs come from local loopy belief propagation over perceptual,
-geometric, contextual and feedback factors. Existence beliefs come from hit and miss evidence that
-decays toward ignorance with a category-specific half-life. Misses count only where the capture
-could have resolved the object. The store holds 103 captures, 46{,}121 detections and about
-241{,}000 active factors. We report what building it taught us: a world model makes a detector's
-errors durable unless its confidence is calibrated, uncertainty is shown, and nothing is ever erased.
+geometric, contextual, feedback and field factors. Existence beliefs come from hit and miss
+evidence, pooled so that one image counts once, and decay toward ignorance with a
+category-specific half-life. Misses count only where the capture
+could have resolved the object. A field rover's readings are registered to the object its laser
+hits by the view it had of that object, and they vote only when the overhead image shares that
+view. Each capture is scored by the category information it added, and a sampler uses those scores
+to propose the next view. A world model makes a detector's errors durable unless its
+confidence is calibrated, uncertainty is shown, and nothing is ever erased. The same functions are
+what a robotic campaign and a base at the lunar south pole would ask of a surface operations
+system, and the report sets out which of them carry over to the Moon and which do not. What the
+model says about Tempe is a companion report~\cite{tempe2026}.
 \end{abstract}
 
 \begin{IEEEkeywords}
-Geographic information systems, digital twins, factor graphs, scene graphs, belief propagation,
-large language models, human--robot interaction, open-vocabulary segmentation, WebXR, field robotics
+Mission operations, geographic information systems, digital twins, factor graphs, scene graphs,
+belief propagation, large language models, human--robot interaction, open-vocabulary segmentation,
+WebXR, field robotics
 \end{IEEEkeywords}
 
 %======================================================================
@@ -79,8 +92,20 @@ to the robots as maps, targets and behaviours. Each leg of that loop usually has
 a desktop GIS for maps, a notebook for detections, a ground station per vehicle, and a simulator
 whose terrain was built by hand. The joins between those tools are where most of the effort goes.
 
-DeepGIS puts the legs of the loop behind one surface: a browser globe that anyone can open at
-\url{https://deepgis.org}. The design goals are:
+DeepGIS is built as a mission operations system for that loop. In spaceflight, the operations
+system is the ground side of a mission: where the science record is kept, plans are made and
+checked, commands are approved, and telemetry arrives~\cite{norris2005sap}. Analogue field
+campaigns have used the same arrangement on Earth~\cite{lee2013xgds}. DeepGIS plays that part for
+field science, and puts the legs of the loop behind one surface: a browser globe that anyone can
+open at \url{https://deepgis.org}.
+
+The motivation reaches past Earth. NASA plans a Moon Base near the lunar south pole that begins
+with robotic missions~\cite{nasa2026moonbase}, and expects its surface assets to work without crew
+for most of each year, autonomously or under remote operation~\cite{nasa2025add}. Operating them
+means keeping a record of a site that changes as it is built, reconciling what orbiters saw with
+what a rover sees, and commanding through a thin and delayed link. Those are the problems this
+system meets every day at a field site on Earth, and Section~\ref{sec:lunar} sets out what carries
+over to the Moon and what does not. The design goals are:
 \begin{enumerate}
 \item \emph{One interface for every body and every task.} The same heads-up display (HUD), camera
 drone and AI pilot work on the Earth, the Moon and the planets. The same requests drive data
@@ -97,13 +122,29 @@ camera frames to the same globe, and the pilot can follow, describe and (for aut
 command them.
 \end{enumerate}
 
+Read as an operations system, the parts line up as follows. The field rover is the surface asset:
+it carries a camera, a laser and a spectrometer, runs its own exposure loop, and reports over a
+link of tens of kilobits per second. The lab's servers are the ground segment. They receive that
+telemetry, hold the maps and the models, and keep the science record. That record is the world
+model: one dated picture of a site, which overhead imagery builds and the rover's readings on the
+ground check. Planning is the AI pilot and the sampler, which propose what to do and where to look
+next. Command approval is the confirm card: nothing with consequences leaves the page until a
+person sends it. The digital twins are where missions are flown today. Commands reach simulated
+vehicles, and not yet the field rover. The globe, on a screen or in a headset, is the operations
+display. The Moon and planet viewers share the interface, and a twin can be built from the lunar
+elevation model, so the Earth system also serves as an analogue of a surface mission with a relay
+and a ground segment. It is an operations system in function and not yet in assurance:
+Section~\ref{sec:limits} lists what a mission would still require.
+
 This report describes the system as deployed in November 2026: the architecture
 (Section~\ref{sec:arch}), the viewer and its data layers (Section~\ref{sec:viewer}), the AI pilot
 (Section~\ref{sec:pilot}), viewport perception (Section~\ref{sec:perception}), the spatiotemporal
 world model (Section~\ref{sec:world}) and the pilot's questions over it
 (Section~\ref{sec:worldpilot}), live vehicles and digital twins (Section~\ref{sec:robots}), and the
-immersive cockpit (Section~\ref{sec:vr}). Section~\ref{sec:practice} covers how the system is
-built and operated, and Section~\ref{sec:limits} what is still missing.
+immersive cockpit (Section~\ref{sec:vr}). Section~\ref{sec:lunar} relates the system to lunar
+surface operations. Section~\ref{sec:practice} covers how the system is
+built and operated, and Section~\ref{sec:limits} what is still missing. Measurements of the
+world model on Tempe are reported separately~\cite{tempe2026}.
 
 %======================================================================
 \section{Related Work}
@@ -114,6 +155,13 @@ robotic sampling for ocean monitoring~\cite{das2015ijrr}, structure from motion 
 deep learning for geomorphology~\cite{chen2020iros}, rock trait distributions mapped from drone
 surveys of fault scarps~\cite{chen2023espl} and the OpenUAV cloud testbed~\cite{anand2019openuav}. The globe
 is CesiumJS~\cite{cesium}; the novelty is not the renderer but what sits behind it.
+
+\emph{Mission operations.} The Science Activity Planner gave the Mars Exploration Rover science
+team one tool for reading each day's downlink and planning the next day's
+activities~\cite{norris2005sap}. NASA's Exploration Ground Data Systems brought web tools for
+planning traverses, monitoring vehicles and organising field data to analogue campaigns on
+Earth~\cite{lee2013xgds}. DeepGIS keeps that division of work. What it adds is a language model
+in front of the planner, and a world model with stated uncertainty as the science record.
 
 \emph{Open-vocabulary perception.} Segment Anything~\cite{kirillov2023sam} made class-agnostic
 masks cheap; SAM~3~\cite{carion2025sam3} adds segmentation by text concept. Grounding
@@ -165,7 +213,9 @@ VPN tunnels to it and accept no inbound connections. Network addresses are delib
 \label{fig:arch}
 \end{figure}
 
-Fig.~\ref{fig:arch} shows the system by role. The constraints that shaped it are practical. The lab
+Fig.~\ref{fig:arch} shows the system by role. In mission terms the two lab servers are the ground
+segment, the cloud VM and the overlay are the link, and the rover and the twins are the assets.
+The constraints that shaped it are practical. The lab
 runs its own domain and accepts no inbound connections, so a small cloud VM terminates TLS, routes
 requests and is the hub of a hub-and-spoke WireGuard network; lab machines dial out to it. A
 round trip over that overlay is around 100--200\,ms and jittery, so nothing that needs a control
@@ -183,8 +233,9 @@ supervisors for each robot. The registry database is SQLite; the observations da
 only PostgreSQL instance, routed by a Django database router so that no long read can lock the
 registry.
 
-The web code base has about 43{,}000 lines of Python and 9{,}100 lines of HUD JavaScript, 252 test
-methods in 23 files, and 381 commits since December 2024.
+At the commit of 27~November 2026 the \code{deepgis\_xr} package has about 49{,}000 lines of Python
+and 9{,}500 lines of HUD JavaScript, 319 test methods in 21 files, and 402 commits since December
+2024.
 
 %======================================================================
 \section{The Viewer and its Data Layers}
@@ -281,7 +332,9 @@ robot; the chat shows it as a card and nothing is sent until the user presses Se
 the command-enabled MCP server under the user's identity. \code{create\_twin} proposes a Gazebo
 world of the ground under the crosshair (Section~\ref{sec:robots}). \code{retire\_entity}
 proposes taking a world object out of the world model. The web application holds only the
-read-only MCP token, so the language path itself cannot command a vehicle. The pattern
+read-only MCP token, so the language path itself cannot command a vehicle. In operations terms
+the confirm card is command approval, and the two tokens keep planning apart from commanding. The
+pattern
 recurs across the system and we adopt it as a principle: language models propose, rules clamp,
 humans confirm, and fast loops stay on the robot.
 
@@ -306,10 +359,10 @@ system's own overlays. Until this was fixed, a rebuild sent the models an image 
 polygons painted on it, and their output was stored as new evidence. We now hide every result
 layer during capture: what the system believes must not reach it as observation.
 
-Observed behaviour at nadir over Tempe: YOLO-family models trained on ground-level imagery found
-almost nothing but cars; Grounding DINO found buildings and trees; SAM~3 found 86 cars with masks
-about 1.5--2 times a car's area (median 18.6\,m$^2$), because neighbouring cars merge at the
-service's input resolution.
+At nadir, YOLO-family models trained on ground-level imagery found almost nothing but cars, and
+Grounding DINO found buildings and trees. SAM~3 masks merge touching neighbours, so reported
+areas run large. The Tempe measurements of size and of how often the same object is found again
+are in the companion report~\cite{tempe2026}.
 
 %======================================================================
 \section{A Spatiotemporal World Model}
@@ -326,6 +379,21 @@ object of category $c$. Text-prompted sources get tables built from prompt--cate
 with a catch-all for unmatched prompts. Fusion~\cite{kernelcal} combines the claims that overlap
 into one node with a category posterior and links nodes by adjacency and containment.
 
+Claims whose regions meet at IoU $\ge 0.5$ become one node. The capture is a graph
+$\mathcal{G}=(V,E,\pi,\gamma)$. The geometry $\gamma(v)$ is the node's outline: a fraction of the
+image in the raw graph, and the geodesic area of the longitude--latitude ring once ingested. The
+semantic state of a node is its category posterior $\pi_v$, a 14-dimensional probability vector,
+one coordinate for each class of \code{urban\_v1}, hence a point of the simplex $\Delta^{13}$.
+The legacy taxonomy \code{phx\_urban\_v0} is the 10-class subset without house, pool, parking lot
+and solar panel, so its nodes are 10-dimensional. There is no continuous embedding. Sources are
+mixed by weights $\lambda_s \ge 0$, taken uniform over the sources that produced claims when no
+fitted weights are loaded. A flat confusion table, which is what plain SAM has, adds no
+log-evidence, so an unlabelled region does not move $\pi_v$ on its own. An edge is \emph{context}
+when the two regions were adjacent, or \emph{contains} when one lies about 80\% inside the other.
+A region that covers more than half the footprint, or whose area is below $64\,\mathrm{GSD}^2$
+with $\mathrm{GSD}$ as in~\eqref{eq:miss}, is stored and gated and is not evidence in
+$\mathcal{G}$.
+
 \subsection{The store}
 The scene graph is then ingested into a PostGIS store (tables \code{sg\_*}): captures, poses,
 kernel runs, detections, the claims behind them, \emph{entities} (persistent world objects with a
@@ -333,7 +401,10 @@ cached posterior, existence probability, geometry, first and last sighting), ass
 factors, belief snapshots and user feedback. Factors are \emph{bitemporal}: each has the interval
 in which it holds, the time it was recorded, and the time it was superseded, if ever. Nothing is
 deleted. A correction or a better rule supersedes the old factor at one instant, so the belief at
-any past time and the belief as it was known at any past time can both be recomputed.
+any past time and the belief as it was known at any past time can both be recomputed. World time,
+used for decay and for ``what was here then'', is the middle of the imagery's acquisition window,
+or the view time when that window is unknown. Record time is when a factor was written or
+superseded.
 
 \subsection{The factor graph}
 \begin{figure}[t]
@@ -363,7 +434,8 @@ any past time and the belief as it was known at any past time can both be recomp
 \draw[dashed] (ci) -- node[pos=0.4, right, font=\scriptsize]{half-life $\tau(c_i)$} (t12);
 \end{tikzpicture}
 \caption{The factor graph of two entities. Each entity $i$ has a static category variable $c_i$
-and an existence chain $x_i^{t}$ at the times it was observed or missed. Persistence factors are
+and an existence chain $x_i^{t}$ at the times it was observed or missed. Detections of one image
+meet that chain through a look variable, summed out and not drawn. Persistence factors are
 derived at query time from a half-life that depends on the category.}
 \label{fig:fg}
 \end{figure}
@@ -387,12 +459,69 @@ becoming a giant car;
 parking lot $+0.7$, a pool next to a road $-0.5$), at most six neighbours each;
 \item \emph{contains}: a parent--child table (a solar panel on a house $+1$, a vehicle inside a
 building $-1$);
-\item \emph{feedback}: a user's confirmation or relabelling, worth about four observations.
+\item \emph{feedback}: a user's confirmation or relabelling, worth about four observations;
+\item \emph{field}: at most three weak category factors per entity, vehicle and UTC day, from a
+rover's readings of it: whether the spectrum reads as green vegetation, whether the laser hit was
+elevated, and the surface the keyframe shows under the spectrometer's patch. They do not move the
+category's age.
 \end{itemize}
 
-The existence chain has \emph{hit} and \emph{miss} factors with $P(\text{detected}\mid
-\text{present}) = 0.8$ and $P(\text{detected}\mid\text{absent}) = 0.05$, linked by persistence
-factors that forget toward ignorance:
+Hits and misses of the same image are one observation. A \emph{look} is one acquisition by one
+sensor, keyed by the imagery source and its date window, or by the capture itself when the imagery
+is undated. A binary variable $a$, whether this image shows an object here, sits between the world
+and that image's detections and is summed out:
+\begin{equation}
+\log m(x) = \log \sum_{a \in \{0,1\}} P(a \mid x) \prod_j P(d_j \mid a),
+\label{eq:look}
+\end{equation}
+with the hand-set channel $P(a{=}1 \mid x{=}0) = 0.05$ and $P(a{=}0 \mid x{=}1) = 0.10$. From an
+even prior, one hit gives $P(x{=}1) = 0.892$ and a second look gives $0.944$. The chance that a
+look finds the object is a fitted logistic, clipped to $[0.05, 0.98]$:
+\begin{equation}
+\begin{aligned}
+\operatorname{logit} P(\mathrm{found}) &= b_0 + b_1(\log_2 N_{\mathrm{px}} - 10) \\
+&\quad + b_2\max(z,0) + b_3\max(-z,0) + \beta_c, \\
+z &= \log_2(\mathrm{GSD}/\mathrm{GSD}_{\mathrm{first}}).
+\end{aligned}
+\label{eq:detect}
+\end{equation}
+On the \code{urban\_v1} fit of 25~November~2026, $b_0 = 0.85$, $b_1 = 0.50$, $b_2 = -2.14$ when the
+capture is coarser than the first sighting and $b_3 = -0.90$ when it is finer. The category offsets
+$\beta_c$ run from $+1.95$ for a pool to $-0.85$ for a road. A miss contributes the table
+$[\log(1-P_{\mathrm{fa}}), \log(1-P(\mathrm{found}))]$; a hit is left as stored. The legacy
+taxonomy keeps the earlier fixed detection probability of $0.8$. The Tempe measurements were
+taken against that fixed probability~\cite{tempe2026}.
+
+Inside one look, a reading is one detection's perceptual table plus its geometry table. Readings
+that share a top category are averaged in the log domain. Readings that disagree are mixed with
+log-weight
+\[
+n_{\mathrm{agree}}\log(1-e) + (n - n_{\mathrm{agree}})\log\frac{e}{|K|-1},
+\]
+where the reread error $e = 0.03$ is measured from 95\% agreement of repeat pairs on the same
+image.
+When every reading agrees, another pass over the same image does not sharpen the category.
+Feedback, field readings, context and containment do not pass through $a$. A field reading is
+evidence about the entity under the rover's laser, and it is kept as its own factor rather than as
+a detection. The target is the end of the ray from the camera along the laser range. Where it meets
+the ground is a Gaussian: the rover's position variance, plus the aim's angular variance grown by
+the horizontal range, plus a quarter of the spectrometer's patch width. The entity is the smallest
+live polygon that holds at least half of that Gaussian. If none does, it is the polygon with the
+greatest share, and a share below a quarter is left unmatched. Where a lidar height raster covers
+the neighbourhood, the Gaussian is first cut down to the part in which a hit at the measured height
+is possible. The reading then records the view it had of that entity. A \emph{top} is ground the
+overhead image also sees. A \emph{side} is the flank of something the overhead image sees from
+above. A \emph{face} is a fence or a free-standing wall: the reading stays on the neighbouring
+entity and does not vote, because the overhead taxonomy has no such class. \emph{Under} is a hit
+below a canopy or a roof. A \emph{conflict} is a keyframe label that contradicts the hit height.
+\emph{Unknown} is a hit whose height is not known. Only a top, a side, or an unknown view votes.
+One vehicle's votes on one UTC day become three factors on that entity: whether the spectrum reads
+as green vegetation, whether the hit was elevated relative to the lidar height of the same entity,
+and the surface labelled under the spectrometer's patch in the keyframe. A patch of more than one
+surface, a look into the sun, a heading the rover kept after it stopped, and a reading of a
+reference panel are stored with the entity and do not vote.
+
+Across looks, the detection messages add. The existence chain is linked by persistence factors that forget toward ignorance:
 \begin{equation}
 P(x^{t'} = x^{t}) = \tfrac12 \big(1 + 2^{-(t'-t)/\tau(c)}\big),
 \label{eq:persist}
@@ -408,8 +537,8 @@ that has seen it before ran on this capture, and the entity is large enough to r
 A_i \ge N_{\min}\, \mathrm{GSD}^2, \qquad \mathrm{GSD} = \sqrt{A_{\text{footprint}} / N_{\text{pixels}}},
 \label{eq:miss}
 \end{equation}
-with $N_{\min} = 64$ pixels. Applying this rule to the stored evidence superseded 14{,}793 misses
-that a coarse capture could never have turned into a sighting. A detection that covers more than
+with $N_{\min} = 64$ pixels. Applying this rule superseded the misses a coarse capture could
+never have turned into a sighting. A detection that covers more than
 half the footprint is the frame itself (a whole-image box or a smeared mask): it is stored and
 gated, but never becomes evidence.
 
@@ -420,83 +549,113 @@ similar-sized small objects whose masks jitter between captures, when their cent
 propagation with damping 0.5 runs over the category variables of the touched entities only, with
 their neighbours held as fixed boundary priors, and an exact forward filter computes each
 existence chain. The vectorised BP matches a reference factor-graph implementation to $10^{-6}$ in
-the tests. A 69-node capture ingests in about 1\,s plus 0.1\,s of BP. Passing a time $t$ recomputes
-every belief as of $t$, which is how the panel offers ``as it was then''.
+the tests. A 69-node capture ingests in about 1\,s plus 0.1\,s of BP. With no query time, decay
+stops at each entity's newest evidence. Passing a time $t$ decays every chain to that world time,
+which is how the panel offers ``as it was then''.
 
-An entity whose top category probability is below 0.25 is labelled \emph{unknown} and keeps its
-best guess. The threshold sits in the valley of the stored score distribution: most unlabelled
-regions (plain SAM masks, untyped map polygons) are nearly uniform over the taxonomy, at 0.10 to
-0.20, and the next mode is at 0.30 to 0.35.
+The published label keeps the full posterior and reads
+\begin{equation}
+\hat{c}_i =
+\begin{cases}
+\arg\max_c \pi_i(c) & \text{if }\max_c \pi_i(c) \ge 0.25, \\
+\text{unknown} & \text{otherwise.}
+\end{cases}
+\label{eq:label}
+\end{equation}
+The best guess remains available either way, and the existence half-life still follows
+$\arg\max_c \pi_i$. The threshold sits in the valley of the stored score distribution: most
+unlabelled regions (plain SAM masks, untyped map polygons) are nearly uniform over the taxonomy,
+at 0.10 to 0.20, and the next mode is at 0.30 to 0.35.
 
-\begin{table}[t]
-\caption{World-model state, 23 November 2026}
-\label{tab:world}
-\centering
-\footnotesize
-\begin{tabular}{@{}lr@{\hspace{6mm}}lr@{}}
-\toprule
-\multicolumn{2}{@{}l}{Evidence} & \multicolumn{2}{l@{}}{Entities (lon/lat)} \\
-\midrule
-Captures (Apr--Nov 2026) & 103 & unknown & 14{,}507 \\
-Detections & 46{,}121 & building & 6{,}153 \\
-Perceptual factors & 46{,}121 & house & 284 \\
-Hit factors & 46{,}121 & road & 244 \\
-Miss factors (active) & 5{,}922 & pavement & 185 \\
-Miss factors (superseded) & 14{,}793 & tree & 142 \\
-Context factors & 112{,}200 & vehicle & 135 \\
-Contains factors & 2{,}451 & other vegetation & 102 \\
-Geometry factors & 28{,}069 & pool, lot, solar & 112 \\
-\midrule
-GSD 5/50/95th pct.\ & \multicolumn{3}{l@{}}{0.13 / 0.57 / 2.48\,m per pixel} \\
-\bottomrule
-\end{tabular}
-\end{table}
+A query at a point stacks the entities smallest first. An isotropic Gaussian of default width
+$\sigma = 2.5$\,m gives outline $i$ a weight $w_i$, the share of that mass inside the outline.
+With $R_0 = 1$,
+\begin{equation}
+\begin{aligned}
+s_i &= R_{i-1}\, w_i\, P(x_i{=}1), \\
+\pi_{\mathrm{pt}} &= \textstyle\sum_i s_i\,\pi_i, & R_i &= R_{i-1} - s_i.
+\end{aligned}
+\label{eq:point}
+\end{equation}
+What remains of $R$ is the probability that no object is there.
 
-Table~\ref{tab:world} gives the current state. A further 16{,}749 entities from 24 captures in
-April 2026 have projected metres stored as degrees (a replay bug); they are excluded from every view
-and await reprojection.
+\subsection{What a capture was worth, and where to look next}
+\label{sec:sampler}
+Every hit records why it is there. A first sighting is \emph{new ground} when no earlier capture
+covered the object, \emph{newly resolvable} when earlier captures covered it at under 64 pixels,
+and \emph{re-found} when an earlier capture could have resolved it and did not report it. A
+matched detection is a \emph{finer relook} when this capture's pixels are under 0.8 of the finest
+earlier look's, and a \emph{same relook} otherwise. A re-found object also receives one miss for
+each earlier capture that could have resolved it, dated to that capture and weighed
+by~\eqref{eq:detect}, so the evidence does not depend on the order in which captures arrived.
+
+The reward of a capture is the category information it added. With $H$ the entropy of a category
+belief in bits and $K$ the number of categories,
+\begin{equation}
+R = \sum_{i\,\in\,\mathrm{first}} \big(\log_2 K - H_i\big)
+  + \sum_{i\,\in\,\mathrm{matched}} \big(H_i^{\mathrm{before}} - H_i^{\mathrm{after}}\big),
+\label{eq:reward}
+\end{equation}
+kept by cause. The part a sampler is paid for, $R_{\mathrm{new}}$, counts new ground, newly
+resolvable objects and finer relooks in full, and a re-found object in proportion to the chance
+that the earlier looks would have missed it: what an earlier capture should already have given is
+not new. The reward is stored on the capture at ingest, with the hectares of ground read for the
+first time, at finer pixels, and again.
+
+A sampler proposes the next view from those rewards. An arm is a 100\,m cell $c$ and one of five
+zoom bands $z$ (0.12, 0.20, 0.32, 0.50 and 1.00\,m per pixel). Its expected reward is
+\begin{equation}
+\mathbb{E}\,R_{\mathrm{new}}(c,z) = \rho(c)\,\kappa(c,z) \sum_{k} y_{z,k}\, s_k(c,z),
+\label{eq:arm}
+\end{equation}
+where $k$ runs over ground never read, ground read only at coarser pixels, and ground already read
+at this zoom, and $s_k$ is the share of the footprint in each. The yield $y_{z,k}$ is fitted by
+Bayesian linear regression on the stored rewards. The place factor $\rho$ is the ratio of realised
+to expected reward, smoothed over 500\,m. The content factor $\kappa$ is the number of detections
+expected in the footprint, relative to the area's median view at that band. It comes from a
+Poisson model per category on covariates that exist before any capture (Sentinel-2 bands and
+indices, lidar heights and cover, and OpenStreetMap buildings, roads and land use), and it is
+capped at the largest ratio any stored capture reached at that band. Counts from neighbouring
+captured cells were tried as a further predictor and made held-out predictions worse, so they are
+not used.
+
+Thompson sampling~\cite{thompson1933} draws the yields and the place factor from their posteriors
+and takes the best arm. A uniform draw of cell and band is the control. A proposal is stored with
+its prediction, and the capture that answers it is attached to it, so predicted and realised
+reward can be compared by policy. The page runs the loop: it moves the 2D map to the proposed cell
+at the height that gives the asked pixel size, builds the scene graph, and reports the capture
+back. The first run is in the companion report~\cite{tempe2026}. The reward is the model's own
+entropy. It pays for confidence whether or not the label is right, which is why evidence that does
+not come from the detector, a person's correction or a rover's reading, matters to it.
 
 \subsection{What the data taught us}
-The first version of the store was a lesson in how a memory amplifies a detector's mistakes.
-An area histogram showed that 9{,}700 of 11{,}800 ``vehicles'' were under 1\,m$^2$: map points
-padded into tiny squares, and speckle masks from plain SAM, which outlines regions without naming
-them. Its flat confusion table carried no evidence, so the category prior and context pushed small
-blobs to ``vehicle''. Oblique captures produced whole-frame ``roads'' and ``buildings'' of several
-square kilometres, and an off-taxonomy rock detector filled the map with ``debris''. Three changes
-fixed most of this without deleting evidence: the geometry factor~\eqref{eq:geom}, the
-resolution-aware miss~\eqref{eq:miss} with frame gating, and the unknown label. After the full
-geometry backfill the vehicle count fell from 10{,}316 to 135, and the regions the evidence cannot
-name are now shown as unknown with a best guess. Retirement replaced the deletion scripts used before
-it: \code{retire\_entities} supersedes every factor touching an entity at one instant and
-re-infers its neighbours, and \code{restore\_entities} revives exactly those factors.
+The first version of the store showed how a memory amplifies a detector's mistakes. Plain SAM
+outlines regions without naming them, and its flat confusion table carries no log-evidence, so
+the category prior and context pushed small blobs toward vehicle. Map points padded into tiny
+squares and speckle masks did the same. Oblique captures filed whole frames as roads and
+buildings, and an off-taxonomy rock detector filled the map with debris. The geometry
+factor~\eqref{eq:geom}, the resolution-aware miss~\eqref{eq:miss} with frame gating, and the
+unknown label keep those claims from becoming the published label, and the evidence is kept.
+\code{retire\_entities} supersedes every factor touching an entity at one instant and re-infers
+its neighbours; \code{restore\_entities} revives exactly those factors.
 
 %======================================================================
 \section{Asking the World Model}
 \label{sec:worldpilot}
 
-\begin{figure}[t]
-\centering
-\includegraphics[width=\columnwidth]{world-changes-tempe.jpg}
-\caption{``What changed here since June?'' over a Tempe neighbourhood: entities first seen since
-1~June~2026 in green (973) and entities that later captures sharp enough to resolve them missed,
-and that are now believed gone, in red (47). The blue outlines are capture footprints.}
-\label{fig:changes}
-\end{figure}
-
-The world model is useful only if people can interrogate it. Five pilot actions do that.
+The world model is useful only if people can interrogate it. Five pilot actions do that. What
+they return for Tempe, and why a reported disappearance on unchanged imagery is a detector miss,
+is measured in the companion report~\cite{tempe2026}.
 \begin{itemize}
 \item ``What's uncertain here?'' (\code{world\_uncertain}) counts the entities in view, the unknown
-ones and what each most likely is, and how confidence is spread. At the Tempe test block: 332 of
-1{,}073 objects are unknown, their best guesses mostly pavement (60), other vegetation (53) and
-road (44), each at about 20\%.
+ones and what each most likely is, and how confidence is spread.
 \item ``Show only confident objects'' (\code{world\_confidence}) filters the layer by the top
-category probability, 0.5 by default: 287 objects there.
+category probability, 0.5 by default.
 \item \code{capture\_quality} (``How sharp were the captures here?'') lists each capture with its
-GSD, the smallest object a miss can count for, $64\,\mathrm{GSD}^2$, and its pose uncertainty:
-4.6\,cm to 21\,cm per pixel in November against 2.5\,m to 8.6\,m for the April captures.
+GSD, the smallest object a miss can count for, $64\,\mathrm{GSD}^2$, and its pose uncertainty.
 \item ``What changed here since April?'' (\code{world\_changes}) draws entities first seen in the
-window in green and entities missed in it and now believed gone ($p_{\text{exists}} < 0.5$) in red
-(Fig.~\ref{fig:changes}). The prompt carries today's date so that ``since April'' resolves.
+window and entities missed in it and now believed gone ($p_{\text{exists}} < 0.5$). The prompt
+carries today's date so that ``since April'' resolves.
 \item ``Remove that blob'' (\code{retire\_entity}, superusers) acts on the object the user clicked,
 shows a confirm card, retires it and offers Undo.
 \end{itemize}
@@ -526,8 +685,13 @@ was merged into, and the \emph{context} and \emph{contains} links among those en
 unknown entities; objects around a point, with category, the top three candidates, existence
 probability, area and distance, including as of a past time; one object's sightings, each with its
 capture's ground sample distance, plus its belief history and any feedback; what appeared or is now
-believed gone between two dates; and the distribution of object sizes.
+believed gone between two dates; and the distribution of object sizes. \code{trait\_map} adds
+per-category statistics and a Gaussian-process map of one trait.
 \end{itemize}
+The same server also answers field readings as counts and spectra, never as a position, which
+captures looked at an object, how beliefs changed, what the sampler would capture next, and what
+its earlier proposals returned. The companion report's first pass used
+the tools above, and SQL where these now answer~\cite{tempe2026}.
 
 Two limits keep an answer inside a model's context. An area is a latitude, a longitude and a radius,
 clamped to the store's own limit of about 2.5\,km on a side near Tempe, rather than a box the model
@@ -535,33 +699,9 @@ must specify as four coordinates. Objects come back as centres, and as outlines 
 A reply larger than 400\,kB is refused, with a hint to ask for less. Confirming, relabelling,
 rejecting or retiring an entity is not offered, because those actions need a person and a shared
 token has no name. Building a new scene graph is not offered either: that still needs the browser,
-which is what captures the map.
-
-\begin{figure*}[t]
-\centering
-\includegraphics[width=0.92\textwidth]{tempe-buildings-locations.pdf}
-\caption{Building entities in Tempe on the evening of 23~November~2026 (5{,}327), in the box from
-south Tempe up past the lake ($33.36^\circ$--$33.51^\circ$\,N, $111.97^\circ$--$111.82^\circ$\,W).
-Each circle is one entity, at the median area of its sightings. Diameter follows $\log_{10}$ of that
-area, so the smallest footprint (14\,m$^2$) and the largest (127{,}440\,m$^2$) differ in width by
-about five times. Houses are a separate category and are omitted. The bar is 2\,km.}
-\label{fig:buildings}
-\end{figure*}
-
-\begin{figure}[t]
-\centering
-\includegraphics[width=\columnwidth]{tempe-buildings-areas.pdf}
-\caption{Footprint areas of the buildings in Fig.~\ref{fig:buildings}, in logarithmically spaced
-bins. The dashed line is the median, 295\,m$^2$. The mean is 1{,}036\,m$^2$, pulled up by the tail:
-270 buildings exceed 5{,}000\,m$^2$ and the largest is 127{,}440\,m$^2$. The tenth and ninetieth
-percentiles are 167 and 2{,}398\,m$^2$.}
-\label{fig:bldghist}
-\end{figure}
-
-Figs.~\ref{fig:buildings} and~\ref{fig:bldghist} are the city-scale form of two of these questions,
-plotted from the store directly: one tool call covers a neighbourhood and a few hundred objects, not
-a whole city. The figures use the store later on 23~November than Table~\ref{tab:world}, after the
-captures that followed it. The same box holds 808 entities labelled house, which are not drawn.
+which is what captures the map. City-scale counts, size distributions and the fused map of
+Tempe are in the companion report~\cite{tempe2026}, not here: one tool call covers a
+neighbourhood, not a whole city.
 
 %======================================================================
 \section{Live Vehicles and Digital Twins}
@@ -574,17 +714,23 @@ surface vehicle on Tempe Town Lake, and a surface--underwater pair on Kiwanis La
 plus students' OpenUAV~\cite{anand2019openuav} simulations and the lab's field rover. The pilot can
 follow any of them through its own camera or from behind, describe what that camera sees, and,
 for superusers, propose commands to the twins' mission supervisors over ROS~2~\cite{macenski2022}.
+This is the telemetry and commanding side of the operations system. Every vehicle reports down.
+Commands go up only to the lab's twins, and the field rover receives nothing but advice on its
+spectrometer's exposure.
 
 \emph{The field rover.} The rover spools telemetry locally and uploads it in gzip batches below
 50\,kbit/s. It posts a 640$\times$480 keyframe every 10\,m, 30$^\circ$ or 30\,s, together with a
 reduced spectrometer reading integrated across the frame and the laser range. Each reading is
-stored in PostGIS with its camera point and, when heading and range are valid, the ground target.
-It is annotated with sun geometry, the hour's weather and air quality, nearby aircraft, and two
+stored in PostGIS with its camera point. When the laser range is valid, the ground target is
+placed along the camera axis from the flight controller's attitude, if that estimate is fresh, and
+otherwise along the stored heading. Registration of that target to an entity is the field-reading
+factor of Section~\ref{sec:world}.
+Each reading is annotated with sun geometry, the hour's weather and air quality, nearby aircraft, and two
 vision-model notes: one on the photograph, one combining the photograph, the laser and the
 spectrum. The server also advises the rover's spectrometer exposure. Rules derived from sun geometry
 and motion give the advice; the language model may adjust it, but only toward caution while the
-rover moves, and the per-reading exposure loop stays on the rover. More than 2{,}400 readings were
-stored in the first week.
+rover moves, and the per-reading exposure loop stays on the rover. The readings stored for
+Tempe, and how they line up with the world model, are in the companion report~\cite{tempe2026}.
 
 \emph{Twins from the globe.} \code{create\_twin} turns the view into a simulation. The page samples
 a 65$\times$65 grid of the globe's own terrain around the crosshair; the builder writes it as a
@@ -619,6 +765,92 @@ scripted fake-XR harness that captures every panel and checks motion against the
 on a physical headset.
 
 %======================================================================
+\section{Toward Lunar Surface Operations}
+\label{sec:lunar}
+
+NASA plans a Moon Base near the lunar south pole, built in phases. Robotic missions first explore
+the region and help choose sites. Power, cargo and communications follow, and then a permanent
+outpost~\cite{nasa2026moonbase}. The agency's architecture expects surface assets to spend most of
+each year without crew, working autonomously, under local tele-operation, or under remote
+operation from Earth. Robotic survey of candidate landing sites, and of the permanently shadowed
+regions near them, is among their tasks~\cite{nasa2025add}. Four things follow for whatever system
+operates those assets. The record of the site must change with the site, because landers arrive,
+regolith is moved and equipment is placed. What orbiters saw must be reconciled with what a rover
+sees from the ground. The link is thin, delayed by about 2.6\,s of round-trip light time, and
+sometimes absent, so a vehicle cannot depend on it from moment to moment. And the people who decide, crew on the surface and teams
+on Earth, need one picture that they can question.
+
+Those are the problems DeepGIS was built around on Earth, for its own reasons.
+Table~\ref{tab:lunar} sets each beside what the system does today and what it would still need.
+
+\begin{table*}[t]
+\caption{What a lunar base asks of a surface operations system, what DeepGIS does today on Earth,
+and what is missing}
+\label{tab:lunar}
+\centering
+\footnotesize
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{36mm}>{\raggedright\arraybackslash}p{70mm}>{\raggedright\arraybackslash}p{64mm}@{}}
+\toprule
+Need at the Moon & DeepGIS today, on Earth & Missing for the Moon \\
+\midrule
+A site record that changes as the base is built &
+World objects with a category belief and an existence belief that fades unless the object is seen
+again; every fact dated twice; questions ``as it was then'' (Section~\ref{sec:world}) &
+A lunar taxonomy (crater, boulder, regolith, shadow, hardware) and detectors trained for it.
+Today's taxonomy is urban \\
+\addlinespace
+Orbital imagery reconciled with the view from the surface &
+Rover readings registered to map objects by the view the rover had of them; looks toward the sun
+set aside (Section~\ref{sec:world}) &
+Not tried at orbital resolution, 0.5--2\,m per pixel, or under polar lighting. Few objects reached
+so far. Position comes from GNSS \\
+\addlinespace
+A thin, delayed, interrupted link &
+Autonomy stays on the vehicle. The rover spools telemetry and sends it below 50\,kbit/s. A
+confirmed command starts a mission that a simulated vehicle's supervisor carries out on its own
+(Section~\ref{sec:robots}) &
+No injected delay or outage. No command path to a vehicle in the field \\
+\addlinespace
+Choosing where to look next &
+Each capture is scored by the information it added, and a sampler proposes the next view
+(Section~\ref{sec:sampler}) &
+No cost for energy, lighting or relay passes. The reward is the model's own entropy \\
+\addlinespace
+Rehearsal before commitment &
+A simulation built from the terrain under the crosshair, and on the Moon from the lunar elevation
+model (Section~\ref{sec:robots}) &
+Lunar gravity, a lunar vehicle, and a verified flight \\
+\addlinespace
+Hazards for landing and driving &
+Not in the current system. The lab's earlier work mapped rock outlines from drone orthophotos of a
+fault scarp, with their size and shape distributions~\cite{chen2023espl} &
+A boulder detector for orbital and rover imagery, and its output in the world model \\
+\addlinespace
+One picture for crew, ground and software agents &
+The globe on a screen or in a headset, questions in plain language, and read-only tools for agents
+(Sections~\ref{sec:worldpilot} and~\ref{sec:vr}) &
+The headset path has not run on a physical headset \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+On the Moon itself, the viewer already draws Lunar Reconnaissance Orbiter Camera imagery down to
+narrow-angle detail~\cite{robinson2010lroc} over laser-altimeter terrain~\cite{smith2010lola},
+with elevation, slope and contour layers and the IAU place names. A model of a base stands on the
+rim of Shackleton crater as a place the pilot can fly to and orbit, and \code{create\_twin} builds
+a simulation from the lunar elevation model under the crosshair. Three defects matter at the south
+pole in particular. The map tiles are equirectangular and pinch at the pole, so slope shows radial
+streaks and the imagery a seam at the latitudes of most interest. A polar projection is the first
+fix. There are no illumination, shadow or temperature layers, which near the pole decide where a
+vehicle can go and when. And the twin's vehicle is an Earth multirotor under Earth gravity.
+
+DeepGIS is not flight or mission software. What it offers a lunar programme is an analogue that
+runs every day: a rover with a camera, a laser and a spectrometer on a thin link, a ground segment
+that keeps a dated and uncertain record of a site, a confirm step in front of each command the
+pilot proposes, and a place to try the next idea, such as injected delay, before a mission needs
+it.
+
+%======================================================================
 \section{Engineering Practice}
 \label{sec:practice}
 
@@ -643,13 +875,40 @@ associating a detection with an entity.
 \section{Limitations and Future Work}
 \label{sec:limits}
 
-\emph{The learning loop is still open.} The system has become much better at seeing and remembering
-than at learning from what it remembers. No model is retrained on stored labels, no detector's
-accuracy is logged, and the feedback table that would recalibrate each source's confusion table
-has no rows yet. The world model's confidences are therefore not calibrated; the unknown label and
-the geometry priors make that visible rather than solve it. The next steps are, in order, a small
-ground-truth set to measure the world model's accuracy, a labelling session that starts the
-feedback refit, and automatic ingest from the rover.
+\emph{The learning loop is still open.} The Tempe experiments measure how often the detector
+finds the same object again, and what counting each image once does to existence
+beliefs~\cite{tempe2026}. That is agreement between runs of one detector, not a check that the
+label is right, and the feedback table was empty when those queries were made. No source's
+confusion table has been refit, and no model is retrained on stored labels. The unknown label
+and the geometry priors make that visible rather than solve it. The sampler of
+Section~\ref{sec:sampler} closes one loop, for the virtual camera, and it is paid in the model's
+own entropy. The next steps are a small ground-truth set, enough corrections to start the refit,
+and a path for the rover's bulk recordings. Its keyframe readings already arrive and register on
+their own.
+
+\emph{The ground link is new and small.} Rover readings register against the world model as they
+arrive, but most do not vote. A level beam mostly meets fences, hedges and walls, and a reading of
+a face, of a patch with more than one surface, or of a view toward the sun is stored without
+changing a belief. The readings that count have so far moved the beliefs of only a handful of
+objects. The thresholds that decide whether a reading counts (the angle from the sun, the share of
+sky in the patch, how long a heading is kept after the rover stops, the label likelihoods) were
+set by judgment, not fitted, and the spectrometer's patch is taken at the image centre until the
+boresight is calibrated. The counts by view, and how few objects they reach, are in the companion
+report~\cite{tempe2026}.
+
+\emph{What a mission would still require.} Calling DeepGIS a mission operations system describes
+its functions, not its assurance. Commands reach the simulated twins and not the field rover.
+There is no activity timeline that carries a plan from one day to the next. The analogue with a
+relayed surface mission has not been exercised with injected delay or outages, and
+Table~\ref{tab:lunar} lists what the Moon would add to that.
+
+\emph{A research system run by one lab.} DeepGIS runs on the lab's own machines with no operations
+staff and no uptime guarantee. In November 2026 a segmentation backfill exhausted the application
+server's memory and stopped the observations database for about a quarter of an hour. Hours later
+the server stopped answering for several hours, for a reason not yet established, and after a
+reboot the site stayed down until its containers were given a restart policy. Perception jobs
+share a host with the store they write to. Separating them, and declaring how each service
+recovers, is work still to do.
 
 \emph{Known data issues.} The 16{,}749 April entities with projected coordinates need reprojection;
 the map adapter appears to clip roads to the capture frame; and the public map query service is too
@@ -662,18 +921,23 @@ landmarks, calibration of the aerial sources against the rover's ground truth, r
 evidence when a pose is optimised, and a landmark subgraph that a rover takes into the field.
 
 \emph{Evaluation.} The results in this report are single runs on the live system or in
-simulation. The pilot's mapping from sentences to actions, the world model's change detection and
-the cockpit's comfort all need repeated trials and user studies.
+simulation. The pilot's mapping from sentences to actions and the cockpit's comfort need
+repeated trials. Repeated views of one Tempe image are measured in the companion
+report~\cite{tempe2026}.
 
 %======================================================================
 \section{Conclusion}
 \label{sec:conclusion}
 
 DeepGIS makes a geospatial platform, a detector bench, a robot ground station, a twin builder and a
-world model answer to the same sentences. The language model plans and the server constrains it.
-The person confirms anything with consequences. The memory supersedes instead of erasing, and says
-when it does not know. The next phase is less about seeing more and more about knowing what the
-system knows: making its confidences mean something, and closing the loop back to the robots.
+world model answer to the same sentences. Together they do the work of a mission operations system
+for field science. The language model plans and the server constrains it. The person approves
+anything with consequences. Telemetry from the field arrives and registers on its own. The memory
+supersedes instead of erasing, and says when it does not know. The next phase is less about seeing
+more and more about knowing what the system knows: making its confidences mean something, closing
+the loop back to the robots, and carrying an approved command to a vehicle in the field. Those are
+also the steps between an analogue on Earth and an operations system that a base at the lunar
+south pole could use.
 
 \section*{Acknowledgments}
 The author thanks the DREAMS Lab and Earth Innovation Hub members whose field data, simulations
@@ -681,6 +945,11 @@ and code this system builds on, and the providers of the open data and models it
 Cesium, USGS, NASA, ESA Copernicus, Macrostrat, OpenStreetMap and OpenTopography.
 
 \begin{thebibliography}{99}
+
+\bibitem{tempe2026}
+J.~Das, ``Experiments on the {DeepGIS} world model of Tempe, Arizona: Land use, detector
+repeatability, rover field readings, maps for adaptive sampling, and a fused map,'' Earth
+Innovation Hub, Tech. Rep., Nov. 2026.
 
 \bibitem{das2015ijrr}
 J.~Das \emph{et~al.}, ``Data-driven robotic sampling for marine ecosystem monitoring,''
@@ -705,6 +974,35 @@ doi: 10.1109/CASE49439.2021.9551638.
 J.~Das, ``{CoRAL}: Language-specified joint missions of an autonomous surface vehicle and an
 autonomous underwater vehicle,'' preprint, 2026. [Online]. Available:
 \url{https://github.com/Earth-Innovation-Hub/coral}
+
+\bibitem{norris2005sap}
+J.~S. Norris, M.~W. Powell, M.~A. Vona, P.~G. Backes, and J.~V. Wick, ``Mars Exploration Rover
+operations with the Science Activity Planner,'' in \emph{Proc.\ IEEE Int.\ Conf.\ Robot.\ Autom.\
+(ICRA)}, 2005, pp.~4618--4623.
+
+\bibitem{lee2013xgds}
+S.~Y. Lee, D.~Lees, T.~Cohen, M.~Allan, M.~Deans, T.~Morse, E.~Park, and T.~Smith, ``Reusable
+science tools for analog exploration missions: {xGDS} Web Tools, {VERVE}, and {Gigapan Voyage},''
+\emph{Acta Astronaut.}, vol.~90, no.~2, pp.~268--288, 2013.
+
+\bibitem{nasa2026moonbase}
+NASA, ``Moon Base,'' reference page, updated Nov. 2026. [Online]. Available:
+\url{https://www.nasa.gov/reference/moonbase-about/}
+
+\bibitem{nasa2025add}
+NASA Exploration Systems Development Mission Directorate, ``Moon to Mars Architecture Definition
+Document,'' ESDMD-001, Rev.~C, Dec. 2025. [Online]. Available:
+\url{https://ntrs.nasa.gov/citations/20250010956}
+
+\bibitem{robinson2010lroc}
+M.~S. Robinson \emph{et~al.}, ``Lunar Reconnaissance Orbiter Camera ({LROC}) instrument
+overview,'' \emph{Space Sci.\ Rev.}, vol.~150, pp.~81--124, 2010,
+doi: 10.1007/s11214-010-9634-2.
+
+\bibitem{smith2010lola}
+D.~E. Smith \emph{et~al.}, ``The Lunar Orbiter Laser Altimeter investigation on the Lunar
+Reconnaissance Orbiter mission,'' \emph{Space Sci.\ Rev.}, vol.~150, pp.~209--241, 2010,
+doi: 10.1007/s11214-009-9512-y.
 
 \bibitem{cesium}
 Cesium GS, ``{CesiumJS}: 3D geospatial visualization for the web.'' [Online]. Available:
@@ -766,6 +1064,10 @@ CA, USA: Morgan Kaufmann, 1999.
 
 \bibitem{kernelcal}
 Earth Innovation Hub, ``kernelcal: Calibrated fusion of perception kernels,'' software, 2026.
+
+\bibitem{thompson1933}
+W.~R. Thompson, ``On the likelihood that one unknown probability exceeds another in view of
+the evidence of two samples,'' \emph{Biometrika}, vol.~25, no.~3/4, pp. 285--294, 1933.
 
 \bibitem{ahn2022saycan}
 M.~Ahn \emph{et~al.}, ``Do as {I} can, not as {I} say: Grounding language in robotic

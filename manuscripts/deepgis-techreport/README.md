@@ -2,12 +2,19 @@
 
 IEEE-style technical report on DeepGIS (`IEEEtran`, journal mode): the viewer, the AI pilot,
 viewport perception, the spatiotemporal world model, live vehicles and digital twins, and the
-WebXR cockpit. Figures and numbers reflect the deployment as of 23 November 2026.
-The agent-interface subsection (`sec:mcp`) and the two Tempe building figures were added
-later the same day.
+WebXR cockpit. It presents DeepGIS as a geospatial mission operations system for field science
+and exploration, and `sec:lunar` sets out what carries over to lunar surface operations and what
+does not. Tempe measurements (store census, land use, detector repeatability, rover
+readings, sampling maps, and the fused map) are in the companion experiments report, not
+here. The world-model formalism in `sec:world` matches the deployed factor graph: a
+14-dimensional category posterior, per-image looks, and the fitted detection model. A
+signed-in superuser can rebuild it with
+`POST /label/api/manuscripts/build/` and `{"manuscript": "deepgis-techreport"}`
+(CSRF token required). The builder compiles in a container with shell escape and
+network disabled.
 
 - `deepgis_techreport.tex` – source (bibliography inline, diagrams in TikZ)
-- `deepgis_techreport.pdf` – built copy
+- `deepgis_techreport.pdf` – built copy (28 November 2026, 10 pages, built on the lab GPU host)
 - `figures/` – figures specific to the report; the others come from `docs/images/`
 
 Build from this directory with two `pdflatex` passes. With Docker:
