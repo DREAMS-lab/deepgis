@@ -15,10 +15,10 @@
 # `NullBooleanField`, `make_random_password`) before this bump. Do NOT bump
 # minor versions without rebuilding the Docker image and running
 # `python manage.py check && pytest`.
-Django==5.2.13
+Django==5.2.17
 # DRF 3.16+ is the first line that officially supports Django 5.2. Earlier
 # 3.15.x works on 4.2/5.0/5.1 but emits deprecation warnings on 5.2.
-djangorestframework==3.16.1
+djangorestframework==3.18.2
 # 4.7+ adds Django 5.2 to the test matrix; 4.5 still works but is older.
 django-cors-headers==4.9.0
 # Django 5.2 requires asgiref>=3.8.1; we pin to a known-good newer build.
@@ -57,7 +57,7 @@ dj-database-url==2.3.0
 # Re-add when fronting with a CDN.
 
 # --- Imaging / media -----------------------------------------------------------
-Pillow==11.3.0
+Pillow==13.0.0
 opencv-python==4.11.0.86
 ImageIO==2.37.2
 scikit-image==0.24.0
@@ -120,13 +120,13 @@ kernelcal @ git+https://github.com/darknight-007/kernelcal.git@main
 
 # --- HTTP / utilities ----------------------------------------------------------
 requests==2.32.5
-urllib3==2.6.2
+urllib3==2.8.0
 charset-normalizer==3.4.4
-certifi==2025.11.12
+certifi==2026.10.18
 idna==3.11
 python-dateutil==2.9.0.post0
 PyYAML==6.0.3
 packaging==25.0
-filelock==3.19.1
+filelock==4.2.1
 psutil==7.2.0
 tqdm==4.67.1
