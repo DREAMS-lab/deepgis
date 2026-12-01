@@ -30,7 +30,7 @@ from pathlib import Path
 
 import requests
 
-DEFAULT_URL = "http://192.168.0.232:5002"
+DEFAULT_URL = "http://gpu-host:5002"
 
 
 def main() -> int:

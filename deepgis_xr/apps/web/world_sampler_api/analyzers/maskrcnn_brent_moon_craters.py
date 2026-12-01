@@ -3,7 +3,7 @@ MaskRCNN-Brent-Moon-Craters analyzer branch.
 
 Dispatched when ``model_type=maskrcnn_brent_moon_craters``. Proxies
 the viewport image to the remote ``maskrcnn-brent-moon-craters-api``
-Flask service (``http://192.168.0.232:5008`` by default), which
+Flask service (``http://gpu-host:5008`` by default), which
 serves Brent's lunar LROC-NAC crater Mask R-CNN (default checkpoint
 ``moon_craters_brent_brent_e0009``, classes ``background, crater``).
 
@@ -26,7 +26,7 @@ _BRANCH = RemoteMaskRCNNBranch(
     results_subdir='maskrcnn_brent_moon_craters_results',
     folder_prefix='maskrcnn_brent_moon_craters',
     container_name='maskrcnn-brent-moon-craters-api',
-    suggested_default_url='http://192.168.0.232:5008',
+    suggested_default_url='http://gpu-host:5008',
     default_model_id='moon_craters_brent_brent_e0009',
     log_emoji='🌑',
 )

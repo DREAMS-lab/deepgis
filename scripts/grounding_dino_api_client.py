@@ -21,7 +21,7 @@ from typing import Dict, List, Optional, Tuple
 class GroundingDINOClient:
     """Client for GroundingDINO REST API"""
     
-    def __init__(self, base_url: str = "http://192.168.0.232:5000"):
+    def __init__(self, base_url: str = "http://gpu-host:5000"):
         """
         Initialize the API client.
         
@@ -236,8 +236,8 @@ Examples:
     
     parser.add_argument(
         '--url',
-        default='http://192.168.0.232:5000',
-        help='Base URL of the GroundingDINO service (default: http://192.168.0.232:5000)'
+        default='http://gpu-host:5000',
+        help='Base URL of the GroundingDINO service (default: http://gpu-host:5000)'
     )
     
     parser.add_argument(

@@ -230,12 +230,12 @@ VECTOR_TILES_URL = os.environ.get('VECTOR_TILES_URL', 'https://vector_tiles:8080
 RASTER_TILES_URL = os.environ.get('RASTER_TILES_URL', 'https://raster_tiles:8081')
 
 # Cesium Ion access token for 3D globe/terrain visualization
-CESIUM_ION_TOKEN = os.environ.get('CESIUM_ION_TOKEN', 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiI5MzIyMWMxOC03MTk5LTQyMmUtYTM5NC02NzVlYWU1NDg2NGYiLCJpZCI6MzA1OTgwLCJpYXQiOjE3NDgxMjcxNDZ9.AgxpEL6okIFIv0028AEmR2Mk9GeHCPLQyM3RjjBORNk')
+CESIUM_ION_TOKEN = os.environ.get('CESIUM_ION_TOKEN', '')
 
 # AI pilot chat on /label/3d/search/ (views/pilot.py). The LLM runs on the
 # DREAMS Lab GPU box behind a read-only dreams_mcp (no vehicle commands); the
 # token lives only in .env. Signed-in users only, rate-limited per user.
-DEEPGIS_PILOT_MCP_URL = os.environ.get('DEEPGIS_PILOT_MCP_URL', 'http://10.99.0.2:8766/mcp')
+DEEPGIS_PILOT_MCP_URL = os.environ.get('DEEPGIS_PILOT_MCP_URL', '')
 DEEPGIS_PILOT_MCP_TOKEN = os.environ.get('DEEPGIS_PILOT_MCP_TOKEN', '')
 DEEPGIS_PILOT_TIMEOUT_SEC = float(os.environ.get('DEEPGIS_PILOT_TIMEOUT_SEC', '90'))
 DEEPGIS_PILOT_RATE_PER_MIN = int(os.environ.get('DEEPGIS_PILOT_RATE_PER_MIN', '12'))
@@ -327,15 +327,15 @@ TILESERVER_PORT = '80'
 
 # Remote AI Services Configuration
 # Grounding DINO API - Set to your GPU server running the grounding-dino Docker container
-# Example: GROUNDING_DINO_API_URL=http://192.168.0.232:5000
+# Example: GROUNDING_DINO_API_URL=http://gpu-host:5000
 GROUNDING_DINO_API_URL = os.environ.get('GROUNDING_DINO_API_URL', None)
 
 # Grounded-SAM-2 API - Grounding DINO + SAM 2 for detection + segmentation
-# Example: GROUNDED_SAM_API_URL=http://192.168.0.232:5001
+# Example: GROUNDED_SAM_API_URL=http://gpu-host:5001
 GROUNDED_SAM_API_URL = os.environ.get('GROUNDED_SAM_API_URL', None)
 
 # Classic SAM API - automatic mask generation with Meta Segment Anything v1
-# Example: SAM_API_URL=http://192.168.0.232:5010
+# Example: SAM_API_URL=http://gpu-host:5010
 SAM_API_URL = os.environ.get('SAM_API_URL', None)
 
 # YOLO26, YOLOE-26 and SAM 3 (services/ultralytics-api).
@@ -355,12 +355,12 @@ FIELD_SURFACE_LABELS = os.environ.get('FIELD_SURFACE_LABELS', '') == '1'
 # checkpoint. The per-family URLs below take precedence when set, so
 # rollout can be gradual: leave the per-family URLs alone, drop them
 # one at a time as each family is migrated to the unified container.
-# Example: MASKRCNN_API_URL=http://192.168.0.232:5002
+# Example: MASKRCNN_API_URL=http://gpu-host:5002
 MASKRCNN_API_URL = os.environ.get('MASKRCNN_API_URL', None)
 
 # MaskRCNN Rocks API - Rock instance-segmentation Mask R-CNN ensemble
 # (Bishop/Jezero-analog flagship model `bishop_hero_e0004` by default).
-# Example: MASKRCNN_ROCKS_API_URL=http://192.168.0.232:5002
+# Example: MASKRCNN_ROCKS_API_URL=http://gpu-host:5002
 MASKRCNN_ROCKS_API_URL = os.environ.get('MASKRCNN_ROCKS_API_URL', None)
 
 # MaskRCNN House API — Tornado/Eureka damage-detection Mask R-CNN ensemble
@@ -370,7 +370,7 @@ MASKRCNN_ROCKS_API_URL = os.environ.get('MASKRCNN_ROCKS_API_URL', None)
 # nominally a "house" detector but in practice sometimes fires on rooftops
 # regardless of damage state, which is exactly the kind of label-vs-kernel
 # mismatch the Q_s refit is meant to absorb (see kernelcal docs §3.0).
-# Example: MASKRCNN_HOUSE_API_URL=http://192.168.0.232:5003
+# Example: MASKRCNN_HOUSE_API_URL=http://gpu-host:5003
 MASKRCNN_HOUSE_API_URL = os.environ.get('MASKRCNN_HOUSE_API_URL', None)
 
 # Remaining six remote Mask R-CNN sibling services — same upstream
@@ -383,7 +383,7 @@ MASKRCNN_HOUSE_API_URL = os.environ.get('MASKRCNN_HOUSE_API_URL', None)
 
 # MaskRCNN Hypolith API — Gobabeb-Namib hypolithic-microbe detector
 # (default `gobabeb_hero_e0011`, classes background,hypolith).
-# Example: MASKRCNN_HYPOLITH_API_URL=http://192.168.0.232:5004
+# Example: MASKRCNN_HYPOLITH_API_URL=http://gpu-host:5004
 MASKRCNN_HYPOLITH_API_URL = os.environ.get('MASKRCNN_HYPOLITH_API_URL', None)
 
 # MaskRCNN Litter API — DeepGIS litter-dynamics detector
@@ -392,14 +392,14 @@ MASKRCNN_HYPOLITH_API_URL = os.environ.get('MASKRCNN_HYPOLITH_API_URL', None)
 # MASKRCNN_NEWLIFE_API_URL — predictions will match until distinct
 # trained heads are recovered. See
 # `analyzers/maskrcnn_litter.py` docstring.
-# Example: MASKRCNN_LITTER_API_URL=http://192.168.0.232:5005
+# Example: MASKRCNN_LITTER_API_URL=http://gpu-host:5005
 MASKRCNN_LITTER_API_URL = os.environ.get('MASKRCNN_LITTER_API_URL', None)
 
 # MaskRCNN Roadkill API — Sarah's DeepGIS roadkill detector
 # (default `roadkill__sarah_e0004`, classes background,roadkill).
 # Caveat: only 4 epochs of training — treat detections as candidates
 # for human review, not as ground-truth labels.
-# Example: MASKRCNN_ROADKILL_API_URL=http://192.168.0.232:5006
+# Example: MASKRCNN_ROADKILL_API_URL=http://gpu-host:5006
 MASKRCNN_ROADKILL_API_URL = os.environ.get('MASKRCNN_ROADKILL_API_URL', None)
 
 # MaskRCNN NewLife API — DeepGIS biology ground-imagery detector
@@ -408,7 +408,7 @@ MASKRCNN_ROADKILL_API_URL = os.environ.get('MASKRCNN_ROADKILL_API_URL', None)
 # The "organism" class is a coarse placeholder; refine via
 # MASKRCNN_LABELS_NEW_LIFE on the upstream container once the AGU 2021
 # taxonomy is recovered.
-# Example: MASKRCNN_NEWLIFE_API_URL=http://192.168.0.232:5007
+# Example: MASKRCNN_NEWLIFE_API_URL=http://gpu-host:5007
 MASKRCNN_NEWLIFE_API_URL = os.environ.get('MASKRCNN_NEWLIFE_API_URL', None)
 
 # MaskRCNN Brent Moon Craters API — Brent's lunar LROC-NAC crater
@@ -417,7 +417,7 @@ MASKRCNN_NEWLIFE_API_URL = os.environ.get('MASKRCNN_NEWLIFE_API_URL', None)
 # below; both services run simultaneously so Brent's 9-epoch run and
 # Harish's 99-epoch run can be compared side-by-side on the same
 # viewport.
-# Example: MASKRCNN_BRENT_MOON_CRATERS_API_URL=http://192.168.0.232:5008
+# Example: MASKRCNN_BRENT_MOON_CRATERS_API_URL=http://gpu-host:5008
 MASKRCNN_BRENT_MOON_CRATERS_API_URL = os.environ.get(
     'MASKRCNN_BRENT_MOON_CRATERS_API_URL', None,
 )
@@ -428,7 +428,7 @@ MASKRCNN_BRENT_MOON_CRATERS_API_URL = os.environ.get(
 # background,crater). Bundle ships two sweep siblings (`e0099` best,
 # `e0011` early) plus a lighter ResNet-18-FPN backbone variant; all
 # reachable per-request via the `model_id` form field.
-# Example: MASKRCNN_HARISH_MOON_CRATERS_API_URL=http://192.168.0.232:5009
+# Example: MASKRCNN_HARISH_MOON_CRATERS_API_URL=http://gpu-host:5009
 MASKRCNN_HARISH_MOON_CRATERS_API_URL = os.environ.get(
     'MASKRCNN_HARISH_MOON_CRATERS_API_URL', None,
 )

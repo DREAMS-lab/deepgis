@@ -5,7 +5,7 @@ port_shim.py — backward-compatibility proxy for the legacy maskrcnn-* ports.
 Context
 -------
 
-Before consolidation, the deepgis-xr GPU host (192.168.0.232) ran 8
+Before consolidation, the deepgis-xr GPU host (gpu-host) ran 8
 copies of the same `maskrcnn-rocks:latest` image, one per port:
 
     :5002  rocks       (DEFAULT_MODEL_ID=bishop_hero_e0004)
@@ -51,7 +51,7 @@ Then `systemctl enable --now port-shim@5003.service` etc.
 Or one-off for testing:
 
     SHIM_LISTEN_PORT=5003 \\
-    SHIM_UPSTREAM=http://192.168.0.232:5002 \\
+    SHIM_UPSTREAM=http://gpu-host:5002 \\
     python3 port_shim.py
 
 Implementation

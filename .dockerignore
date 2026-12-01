@@ -6,7 +6,7 @@
 # files that have no business inside the image:
 #
 #   sam_vit_*.pth (4 GB)   — SAM weights, served by services/sam-api on the
-#                            remote host (192.168.0.232).
+#                            remote host (gpu-host).
 #   yolov8*.pt    (137 MB) — YOLO weights, served by the remote YOLO container.
 #   db.sqlite3    (1.8 GB) — local dev DB. Production uses Postgres (see the
 #                            DATABASE_URL env var); dev mounts ./db.sqlite3 via
@@ -23,10 +23,10 @@
 #
 # Excluding the items below turns a 15+ GB context into roughly 2 GB and keeps
 # the image free of ML model weights, in line with the architecture where
-# YOLO/SAM/Mask-R-CNN inference all run as remote services on 192.168.0.232.
+# YOLO/SAM/Mask-R-CNN inference all run as remote services on gpu-host.
 # =============================================================================
 
-# --- AI/ML model weights (served remotely on 192.168.0.232) ------------------
+# --- AI/ML model weights (served remotely on gpu-host) ------------------
 # SAM checkpoints (sam_vit_b/l/h)
 sam_vit_*.pth
 # Ultralytics YOLOv8 weights

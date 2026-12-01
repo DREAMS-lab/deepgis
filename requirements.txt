@@ -104,7 +104,7 @@ phonenumbers==9.0.21
 # training endpoint (deepgis_xr.apps.ml.services.trainer + the celery_worker
 # GPU job) still loads torch.models.detection locally. Inference for every
 # served Mask R-CNN family / YOLOv8 / SAM / Grounding-DINO runs as a remote
-# service on 192.168.0.232 (see MASKRCNN_*_API_URL, SAM_API_URL,
+# service on gpu-host (see MASKRCNN_*_API_URL, SAM_API_URL,
 # GROUNDING_DINO_API_URL, GROUNDED_SAM_API_URL in docker-compose.yml).
 #
 # Removed (model packages now live only in the remote services):

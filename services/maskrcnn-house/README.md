@@ -10,7 +10,7 @@ mount; only the **default checkpoint** and the **class-label table** differ.
 | `maskrcnn-rocks-api` | 5002 | `bishop_ntl_rgb_e0049` | 2: `[background, rock]` |
 | `maskrcnn-house-api` | 5003 | `tornado_detector_eureka_aug_mult_e0039` | 6: `[background, house_undamaged, house_damage_0..3]` |
 
-Both run on `tesseract` (jdas@192.168.0.232) alongside `groundingdino-api`
+Both run on `tesseract` (gpu-host) alongside `groundingdino-api`
 (:5000) and `groundedsam2-api` (:5001).
 
 ## Why is this a separate compose file instead of a multi-service one?

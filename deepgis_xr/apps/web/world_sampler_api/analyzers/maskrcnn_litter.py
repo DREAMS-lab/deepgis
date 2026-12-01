@@ -3,7 +3,7 @@ MaskRCNN-Litter analyzer branch.
 
 Dispatched when ``model_type=maskrcnn_litter``. Proxies the viewport
 image to the remote ``maskrcnn-litter-api`` Flask service
-(``http://192.168.0.232:5005`` by default), which serves the DeepGIS
+(``http://gpu-host:5005`` by default), which serves the DeepGIS
 litter-dynamics Mask R-CNN (default checkpoint
 ``litter_dynamics_hero_e0008``, classes ``background, litter``).
 
@@ -28,7 +28,7 @@ _BRANCH = RemoteMaskRCNNBranch(
     results_subdir='maskrcnn_litter_results',
     folder_prefix='maskrcnn_litter',
     container_name='maskrcnn-litter-api',
-    suggested_default_url='http://192.168.0.232:5005',
+    suggested_default_url='http://gpu-host:5005',
     default_model_id='litter_dynamics_hero_e0008',
     log_emoji='🗑️',
 )

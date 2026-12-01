@@ -12,7 +12,7 @@ files).
 | Script | What it does |
 |---|---|
 | `bf_kernelcal_demo.py` | Kernelcal spectral diagnostics on the Bobcat Fire (BF) stream-channel vector time series. Reads four MBTiles timestamps, builds centroid graphs, runs `spectral_entropy_from_laplacian`, `fiedler_mode_gap`, etc. |
-| `bf_vegetation_segment.py` | Batch vegetation segmentation pipeline using the Grounded-SAM-2 API (`192.168.0.232:5001`). Produces TiledGISLabel-compatible CSVs for import via `manage.py import_rocks_labels`. |
+| `bf_vegetation_segment.py` | Batch vegetation segmentation pipeline using the Grounded-SAM-2 API (`gpu-host:5001`). Produces TiledGISLabel-compatible CSVs for import via `manage.py import_rocks_labels`. |
 
 ## Requirements
 

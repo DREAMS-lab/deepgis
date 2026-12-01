@@ -3,7 +3,7 @@ MaskRCNN-Hypolith analyzer branch.
 
 Dispatched when ``model_type=maskrcnn_hypolith``. Proxies the viewport
 image to the remote ``maskrcnn-hypolith-api`` Flask service
-(``http://192.168.0.232:5004`` by default), which runs the same
+(``http://gpu-host:5004`` by default), which runs the same
 ``maskrcnn-rocks:latest`` Docker image as the rocks/house siblings,
 configured at runtime to serve the Gobabeb-Namib hypolithic-microbe
 detector (default checkpoint ``gobabeb_hero_e0011``, classes
@@ -33,7 +33,7 @@ _BRANCH = RemoteMaskRCNNBranch(
     results_subdir='maskrcnn_hypolith_results',
     folder_prefix='maskrcnn_hypolith',
     container_name='maskrcnn-hypolith-api',
-    suggested_default_url='http://192.168.0.232:5004',
+    suggested_default_url='http://gpu-host:5004',
     default_model_id='gobabeb_hero_e0011',
     log_emoji='🦠',
 )

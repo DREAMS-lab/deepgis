@@ -3,7 +3,7 @@
 bf_vegetation_segment.py — Batch vegetation segmentation pipeline for Bobcat Fire.
 
 Reads the four raster MBTiles timestamps, sends each tile to the Grounded-SAM-2
-API running on the GPU server (192.168.0.232:5001), and converts detections to
+API running on the GPU server (gpu-host:5001), and converts detections to
 TiledGISLabel-compatible CSV files for import into DeepGIS-XR.
 
 Vegetation classes detected (dot-separated Grounding DINO prompt):
@@ -15,11 +15,11 @@ Output CSVs import via:
     --category-name "shrub"
 
 Architecture:
-  DeepGIS-XR server (192.168.0.186:2222)
+  DeepGIS-XR server (deepgis-host:2222)
     └─ raster MBTiles (zoom 12-16)
     └─ DeepGIS-XR Django app (port 8060)
        └─ TiledGISLabel storage (PostgreSQL/SQLite)
-  GPU inference server (192.168.0.232)
+  GPU inference server (gpu-host)
     └─ Grounded-SAM-2 (port 5001): combined detection + instance segmentation
     └─ Grounding DINO (port 5000): open-vocabulary detection only
 """
@@ -38,8 +38,8 @@ from PIL import Image
 DATA_DIR = Path('/home/jdas/dreams-lab-website-server/deepgis-xr/data')
 OUT_DIR  = DATA_DIR / 'vegetation_labels'
 
-GROUNDED_SAM_URL = 'http://192.168.0.232:5001'
-GROUNDING_DINO_URL = 'http://192.168.0.232:5000'
+GROUNDED_SAM_URL = 'http://gpu-host:5001'
+GROUNDING_DINO_URL = 'http://gpu-host:5000'
 
 # Prefer highest-res tiles; fall back to max available
 TARGET_ZOOM = 16

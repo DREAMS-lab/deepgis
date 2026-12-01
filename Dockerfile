@@ -4,7 +4,7 @@
 # segment-anything, etc.) and their weight files (*.pt / *.pth) are
 # intentionally excluded — every served model (YOLOv8, SAM, Grounding-DINO,
 # Grounded-SAM, all Mask R-CNN families) runs as a remote service on
-# 192.168.0.232 and is reached via HTTP. See SAM_API_URL / GROUNDING_DINO_API_URL
+# gpu-host and is reached via HTTP. See SAM_API_URL / GROUNDING_DINO_API_URL
 # / MASKRCNN_*_API_URL in docker-compose.yml and the .dockerignore at the
 # repo root.
 #
@@ -101,7 +101,7 @@ COPY requirements.txt .
 # build times.
 #
 # YOLO (ultralytics) and SAM (segment-anything) are intentionally NOT installed
-# here — those models run as remote services on 192.168.0.232 (see SAM_API_URL,
+# here — those models run as remote services on gpu-host (see SAM_API_URL,
 # the YOLOv8 dispatch path, and the per-family MASKRCNN_*_API_URL env vars in
 # docker-compose.yml). Keeping the model packages out of the image saves
 # ~1.5 GB of wheels and weight downloads on every build.

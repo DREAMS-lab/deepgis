@@ -12,7 +12,7 @@ version: "3.8"
 #   * Eureka taxonomy from `eureka_train.py`: [background, nd, d0, d1, d2, d3]
 #     i.e. background + non-damaged + 4 ordinal damage levels
 #
-# Runs alongside (on tesseract / jdas@192.168.0.232):
+# Runs alongside (on tesseract / gpu-host):
 #   groundingdino-api    :5000
 #   groundedsam2-api     :5001
 #   maskrcnn-rocks-api   :5002   (bishop_ntl_rgb_e0049, [background, rock])
