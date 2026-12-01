@@ -1902,11 +1902,17 @@ Follow PEP 8, add docstrings, and include tests for new features.
 
 ## 📜 History
 
-DeepGIS began in 2016 in the DREAMS Laboratory at Arizona State University as
-an annotation tool for camera-trap, UAV and satellite imagery (Django,
-Paper.js, PostgreSQL), and was developed there until 2021 by Sandeep Dcunha,
-Jnaneshwar Das, Harish Anand, Abhijeet Singh, Zhiang Chen, Rinku Nemade and
-others. DeepGIS-XR, started in December 2024, is its successor: the labeling
+DeepGIS began in March 2016 as AgDSS
+([Trefo/agdss](https://github.com/Trefo/agdss)), a decision support system for
+robotic sampling in precision agriculture with an image annotation tool
+(Django, Paper.js, PostgreSQL), written mostly by Sandeep Dcunha and
+Jnaneshwar Das through 2018, with a working fork at
+[darknight-007/agdss-1](https://github.com/darknight-007/agdss-1)
+(2016–2018). In March 2019 it became DeepGIS in the DREAMS Laboratory at
+Arizona State University, an annotation tool for camera-trap, UAV and satellite
+imagery, developed there until 2021 by Harish Anand, Jnaneshwar Das, Zhiang
+Chen, Rinku Nemade and others. DeepGIS-XR, started in December 2024, is its
+successor: the labeling
 data model in `deepgis_xr/apps/core` grew out of that code, and the globe,
 AI analysis, world model, pilot and live vehicles were added around it. In
 November 2026 DeepGIS-XR became master of this repository; both histories are
