@@ -381,7 +381,7 @@ def _surface_props(row):
     return {
         "label": s["label"],
         "share": s.get("share"),
-        "shares": dict(list(shares.items())[:4]),
+        "shares": dict(shares),
         "centre": s.get("centre"),
         "from": s.get("from"),
         "patch": patch,
@@ -461,6 +461,8 @@ def _features(rows):
                 "up_m": row.target_up_m,
                 "heading_deg": row.heading_deg,
                 "frame": f"/label/api/field-readings/{row.id}/frame.jpg" if row.image_relpath else None,
+                "frame_w": row.width or None,
+                "frame_h": row.height or None,
                 "spectrum": bool(row.spectrum),
                 "surface": _surface_props(row),
                 "link": _link_props(link) if link is not None else None,
@@ -509,6 +511,138 @@ def geojson(request):
     linked = in_box.filter(pk__in=FieldLink.objects.values("reading_id")).order_by("-captured")
     rows += [r for r in linked[:LINKED_QUERY_LIMIT] if r.pk not in seen]
     resp = JsonResponse(_features(rows))
+    resp["Cache-Control"] = "private, no-store"
+    return resp
+
+
+_CARD_VIEWS = {
+    "top": "its top, as the overhead image sees it",
+    "side": "its side",
+    "unknown": "not known (no hit height)",
+    "face": "a fence or wall face, no vote",
+    "under": "below a canopy or roof, no vote",
+    "conflict": "the label and the hit height disagree, no vote",
+    "none": "sky, no vote",
+}
+
+
+def _add(rows, label, value):
+    if value is None:
+        return
+    text = str(value).strip()
+    if text:
+        rows.append([label, text[:700]])
+
+
+def _card(reading):
+    """Everything about one reading the map popup shows, as label/value rows plus the keyframe."""
+    from deepgis_xr.apps.scene_store.models import FieldLink
+
+    rows = []
+    _add(rows, "When", reading.captured.strftime("%Y-%m-%d %H:%M:%S UTC"))
+    for line in _facts(reading).split("\n"):
+        label = "Note"
+        for prefix, name in (
+            ("Camera at", "Camera"), ("Heading", "Heading"), ("Pitch", "Pitch"),
+            ("Laser range", "Laser"), ("The spectrometer", "Patch size"),
+            ("Spectrometer notes", "Spectrometer"), ("Band ratios", "Spectrum"),
+            ("Sun azimuth", "Sun"), ("Weather", "Weather"), ("Air quality", "Air"),
+        ):
+            if line.startswith(prefix):
+                label = name
+                break
+        _add(rows, label, line)
+    if reading.range_m is not None and not any(label == "Laser" for label, _value in rows):
+        _add(rows, "Laser", "%.2f m along the camera axis" % reading.range_m)
+    if isinstance(reading.speed_mps, (int, float)):
+        _add(rows, "Speed", "%.2f m/s" % reading.speed_mps)
+    if isinstance(reading.alt_amsl, (int, float)):
+        _add(rows, "Altitude", "%.0f m" % reading.alt_amsl)
+    if reading.range_m is not None and not reading.range_valid:
+        _add(rows, "Range check", "the laser did not report a valid range")
+    spec = reading.spectrum if isinstance(reading.spectrum, dict) else {}
+    ref = spec.get("reference") if isinstance(spec.get("reference"), dict) else None
+    if isinstance(ref, dict) and isinstance(ref.get("reflectance"), (int, float)):
+        _add(rows, "Reference panel", "reflectance %.2f" % ref["reflectance"])
+    aim = reading.aim if isinstance(reading.aim, dict) else {}
+    parts = []
+    if aim.get("source") == "ekf":
+        parts.append("by the EKF")
+    elif aim.get("source"):
+        parts.append("by the heading")
+    if isinstance(aim.get("azimuth_deg"), (int, float)) and isinstance(aim.get("elevation_deg"), (int, float)):
+        parts.append("%.1f° from north, %+.1f° up" % (aim["azimuth_deg"], aim["elevation_deg"]))
+    if isinstance(aim.get("sigma_m"), (int, float)):
+        parts.append("target ± %.1f m" % aim["sigma_m"])
+    if isinstance(aim.get("hit_height_m"), (int, float)):
+        parts.append("hit %.2f m above the ground" % aim["hit_height_m"])
+    if aim.get("held"):
+        parts.append("a course kept with no recent move, so not used")
+    elif isinstance(aim.get("since_moving_s"), (int, float)):
+        parts.append("the course it stopped on %d s earlier" % aim["since_moving_s"])
+    _add(rows, "Aim", ", ".join(parts))
+    surface = reading.surface if isinstance(reading.surface, dict) else {}
+    if surface.get("label"):
+        shares = surface.get("shares") if isinstance(surface.get("shares"), dict) else {}
+        text = str(surface["label"])
+        shown = ", ".join("%s %.0f%%" % (name, 100 * share) for name, share in shares.items()
+                          if isinstance(share, (int, float)))
+        if shown:
+            text += " (" + shown + ")"
+        if surface.get("centre"):
+            text += "; laser on %s" % surface["centre"]
+        text += " (copied from reading %s)" % surface["from"] if surface.get("from") else ""
+        _add(rows, "Surface", text)
+    link = FieldLink.objects.select_related("entity").filter(reading_id=reading.pk).first()
+    if link is not None:
+        info = _link_props(link)
+        entity = "%s, now %s" % (info["entity"], info["entity_category"])
+        if info["entity_score"] is not None:
+            entity += " %.2f" % info["entity_score"]
+        if info["share_on_entity"] is not None:
+            entity += ", %.0f%% of the target on it" % (100 * info["share_on_entity"])
+        _add(rows, "Map object", entity)
+        view = _CARD_VIEWS.get(info["view"], info["view"])
+        if info["view_by"]:
+            view += ", from the %s" % info["view_by"]
+        _add(rows, "View", view)
+        signal = link.signal if isinstance(link.signal, dict) else {}
+        if isinstance(signal.get("lidar_m"), (int, float)):
+            _add(rows, "Lidar height there", "%.2f m" % signal["lidar_m"])
+        reflect = signal.get("reflectance") if isinstance(signal.get("reflectance"), dict) else None
+        if reflect:
+            _add(rows, "Reflectance", ", ".join("%s %.3f" % (k, v) for k, v in reflect.items()
+                                                if isinstance(v, (int, float))))
+        _add(rows, "Evidence", "counted" if info["usable"] else "not counted: " + "; ".join(info["why_not"]))
+    else:
+        _add(rows, "Evidence", _unlinked_reason(reading))
+    notes = reading.analysis if isinstance(reading.analysis, dict) else {}
+    _add(rows, "What the photo shows", notes.get("image") if isinstance(notes.get("image"), str) else None)
+    _add(rows, "With the instruments", notes.get("combined") if isinstance(notes.get("combined"), str) else None)
+    patch = surface.get("patch") if isinstance(surface.get("patch"), list) and len(surface.get("patch")) == 3 else None
+    return {
+        "id": reading.pk,
+        "frame": f"/label/api/field-readings/{reading.pk}/frame.jpg" if reading.image_relpath else None,
+        "frame_w": reading.width or 640,
+        "frame_h": reading.height or 480,
+        "patch": patch,
+        "rows": rows,
+    }
+
+
+@require_GET
+def reading_card(request, pk):
+    """Everything the map popup shows for one reading. Signed-in users only."""
+    if not request.user.is_authenticated:
+        return JsonResponse({"error": "Sign in to see field readings"}, status=401)
+    if not enabled():
+        return JsonResponse({"error": "field readings are off"}, status=404)
+    from .models import FieldReading
+
+    row = FieldReading.objects.using("observations").filter(pk=pk).first()
+    if row is None:
+        return JsonResponse({"error": "no such reading"}, status=404)
+    resp = JsonResponse(_card(row))
     resp["Cache-Control"] = "private, no-store"
     return resp
 

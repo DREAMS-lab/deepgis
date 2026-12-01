@@ -45,55 +45,111 @@
         return "#64748b";
     }
 
-    function frameHtml(props) {
-        var s = props.surface;
-        var patch = s && s.patch;
-        var html = "<div style=\"position:relative;display:inline-block;max-width:320px\">" +
-            "<img src=\"" + esc(props.frame) + "\" alt=\"\" style=\"display:block;max-width:320px;width:100%\">";
+    /* The info box measures its height once, before the photo has loaded, and then locks it.
+       Reserving the frame's real shape (aspect-ratio) keeps the photo from collapsing into a
+       strip, and anything past the screen scrolls inside the box. */
+    function frameBox(props) {
+        if (!props.frame) return "";
+        var w = props.frame_w || 640;
+        var h = props.frame_h || 480;
+        var patch = props.patch || (props.surface && props.surface.patch);
+        var html = "<div style=\"position:relative;width:100%;aspect-ratio:" + w + " / " + h +
+            ";margin-top:8px\"><img src=\"" + esc(props.frame) +
+            "\" alt=\"keyframe\" style=\"position:absolute;left:0;top:0;width:100%;height:100%\">";
         if (patch && patch.length === 3) {
             var d = patch[2];
-            html += "<div style=\"position:absolute;border:2px solid #fde047;border-radius:50%;" +
-                "box-sizing:border-box;left:" + ((patch[0] - d / 2) * 100) + "%;top:calc(" +
-                (patch[1] * 100) + "% - " + (d / 2 / 0.75 * 100) + "%);width:" + (d * 100) +
-                "%;height:" + (d / 0.75 * 100) + "%\"></div>" +
-                "<div style=\"position:absolute;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;" +
-                "background:#ef4444;left:" + (patch[0] * 100) + "%;top:" + (patch[1] * 100) + "%\"></div>";
+            var dh = d * w / h;
+            html += "<div style=\"position:absolute;box-sizing:border-box;border:2px solid #fde047;" +
+                "border-radius:50%;pointer-events:none;left:" + ((patch[0] - d / 2) * 100) +
+                "%;top:" + ((patch[1] - dh / 2) * 100) + "%;width:" + (d * 100) + "%;height:" +
+                (dh * 100) + "%\"></div>" +
+                "<div style=\"position:absolute;width:7px;height:7px;margin:-4px 0 0 -4px;" +
+                "border-radius:50%;background:#ef4444;pointer-events:none;left:" + (patch[0] * 100) +
+                "%;top:" + (patch[1] * 100) + "%\"></div>";
         }
-        return html + "</div>";
+        return html + "</div><div style=\"color:#94a3b8;font-size:12px;margin-top:4px\">" +
+            "Yellow circle: the spectrometer's patch. Red dot: the laser.</div>";
     }
 
-    function describe(props) {
-        var lines = ["<b>" + esc(props.vehicle) + "</b> " + esc((props.captured || "").replace("T", " ").slice(0, 19)) +
-            " UTC" + (props.role === "target" && props.range_m != null
-                ? ", laser " + props.range_m.toFixed(2) + " m" : ", camera position (no laser target)")];
+    function tableHtml(pairs) {
+        return "<table style=\"width:100%;border-collapse:collapse;font-size:13px;line-height:1.4\">" +
+            pairs.map(function (pair) {
+                return "<tr><th style=\"text-align:left;font-weight:600;color:#94a3b8;padding:3px 10px 3px 0;" +
+                    "white-space:nowrap;vertical-align:top\">" + esc(pair[0]) +
+                    "</th><td style=\"padding:3px 0;vertical-align:top\">" + esc(pair[1]) + "</td></tr>";
+            }).join("") + "</table>";
+    }
+
+    function pairsOf(props) {
+        var pairs = [];
+        pairs.push(["When", (props.captured || "").replace("T", " ").slice(0, 19) + " UTC"]);
+        pairs.push([props.role === "target" ? "Laser" : "Position",
+            props.role === "target" && props.range_m != null
+                ? props.range_m.toFixed(2) + " m" : "camera only, no laser target"]);
         var s = props.surface;
         if (s) {
             var shares = Object.keys(s.shares || {}).map(function (k) {
-                return esc(k) + " " + Math.round(100 * s.shares[k]) + "%";
+                return k + " " + Math.round(100 * s.shares[k]) + "%";
             }).join(", ");
-            lines.push("Patch: <b>" + esc(s.label) + "</b>" + (shares ? " (" + shares + ")" : "") +
-                (s.centre ? "; laser on <b>" + esc(s.centre) + "</b>" : "") +
-                (s.from ? "; label copied from reading " + esc(s.from) : ""));
+            pairs.push(["Surface", s.label + (shares ? " (" + shares + ")" : "") +
+                (s.centre ? "; laser on " + s.centre : "") +
+                (s.from ? "; copied from reading " + s.from : "")]);
         } else if (props.frame) {
-            lines.push("Patch: not labelled yet");
+            pairs.push(["Surface", "not labelled yet"]);
         }
         var k = props.link;
         if (k) {
-            lines.push("Map object " + esc(k.entity) + ", now " + esc(k.entity_category) +
+            pairs.push(["Map object", k.entity + ", now " + k.entity_category +
                 (k.entity_score != null ? " " + k.entity_score.toFixed(2) : "") +
-                (k.share_on_entity != null ? " (" + Math.round(100 * k.share_on_entity) + "% of the target on it)" : ""));
-            lines.push("View: " + esc(VIEW_WORDS[k.view] || k.view) + (k.view_by ? ", from the " + esc(k.view_by) : ""));
-            lines.push(k.usable ? "<b style=\"color:#16a34a\">Counted as evidence</b>"
-                : "Not counted: " + k.why_not.map(esc).join("; "));
+                (k.share_on_entity != null ? ", " + Math.round(100 * k.share_on_entity) + "% of the target" : "")]);
+            pairs.push(["View", (VIEW_WORDS[k.view] || k.view) + (k.view_by ? ", from the " + k.view_by : "")]);
+            pairs.push(["Evidence", k.usable ? "counted" : "not counted: " + (k.why_not || []).join("; ")]);
         } else if (props.unlinked) {
-            lines.push("Not counted: " + esc(props.unlinked));
+            pairs.push(["Evidence", "not counted: " + props.unlinked]);
         }
-        var html = lines.join("<br>");
-        if (props.frame) {
-            html += "<br>" + frameHtml(props) +
-                "<br><small>Yellow circle: the spectrometer's patch. Red dot: the laser.</small>";
+        return pairs;
+    }
+
+    function describe(props) {
+        return "<div>" + tableHtml(pairsOf(props)) + frameBox(props) + "</div>";
+    }
+
+    function cardHtml(card) {
+        return "<div>" + tableHtml(card.rows || []) + frameBox(card) + "</div>";
+    }
+
+    function setDescription(entity, html) {
+        if (entity._dgHtml === html) return;
+        entity._dgHtml = html;
+        entity.description = html;
+    }
+
+    /* Wider than the default, and as tall as the screen allows; the frame scrolls past that. */
+    function fitBox(reading) {
+        var v = viewer();
+        var box = v && v.infoBox;
+        if (!box) return;
+        var el = box._element;
+        if (el) {
+            el.style.width = reading ? "min(460px, 94vw)" : "";
+            el.style.maxWidth = reading ? "94vw" : "";
         }
-        return html;
+        if (box.viewModel) {
+            box.viewModel.maxHeight = reading ? Math.max(360, window.innerHeight - 120) : 500;
+        }
+    }
+
+    function openReading(entity) {
+        var pk = String(entity.id).slice("reading-".length);
+        fetch("/label/api/field-readings/" + pk + "/", { credentials: "same-origin" })
+            .then(function (resp) { return resp.ok ? resp.json() : null; })
+            .then(function (card) {
+                var v = viewer();
+                if (!card || !v || v.selectedEntity !== entity) return;
+                entity._dgCard = card;
+                setDescription(entity, cardHtml(card));
+            })
+            .catch(function () {});
     }
 
     function draw(collection) {
@@ -118,9 +174,9 @@
             var position = Cesium.Cartesian3.fromDegrees(coords[0], coords[1]);
             if (existing) {
                 existing.position = position;
-                existing.description = description;
                 existing.point.color = colour;
                 existing.point.outlineWidth = counted ? 2 : 0;
+                setDescription(existing, existing._dgCard ? cardHtml(existing._dgCard) : description);
                 return;
             }
             source.entities.add({
@@ -139,6 +195,7 @@
                 properties: { up: up }
             });
             var entity = source.entities.getById(id);
+            if (entity) entity._dgHtml = description;
             if (entity && up) entity.position = Cesium.Cartesian3.fromDegrees(coords[0], coords[1], up);
         });
         source.entities.values.slice().forEach(function (entity) {
@@ -177,6 +234,11 @@
         var v = viewer();
         if (!v) { setTimeout(start, 1000); return; }
         v.camera.moveEnd.addEventListener(schedule);
+        v.selectedEntityChanged.addEventListener(function (entity) {
+            var reading = entity && typeof entity.id === "string" && entity.id.indexOf("reading-") === 0;
+            fitBox(!!reading);
+            if (reading) openReading(entity);
+        });
         schedule();
     }
 

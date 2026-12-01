@@ -21,6 +21,7 @@
 
 services:
   web:
+    restart: unless-stopped
     build:
       context: .
     env_file:
@@ -155,6 +156,7 @@ services:
   # admin trigger). Reuses the web image so all Django apps & ML libs are
   # available; concurrency=1 because train_model_task allocates the GPU.
   celery_worker:
+    restart: unless-stopped
     build:
       context: .
     env_file:
@@ -195,6 +197,7 @@ services:
     command: ["bash", "-c", "exec celery -A deepgis_xr worker --concurrency=1 --loglevel=info --hostname=worker@%h"]
 
   tileserver:
+    restart: unless-stopped
     image: maptiler/tileserver-gl
     ports:
       - "8091:80"
