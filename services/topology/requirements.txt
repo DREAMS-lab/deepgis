@@ -19,7 +19,7 @@ trimesh==3.23.5
 pyglet<2  # Required for trimesh visualization
 
 # Image processing
-Pillow==10.0.0
+Pillow==13.0.0
 
 # Data storage and caching
 sqlite3  # Built into Python
