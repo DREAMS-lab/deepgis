@@ -630,6 +630,11 @@
     // Lunar crater catalogues on this server (views/craters.py)
     const PILOT_CRATERS_URL = '/label/api/pilot/craters/';
     const PILOT_CRATER_SCORE_URL = '/label/api/pilot/craters/score/';
+    // The lab's LROC NAC crater Mask R-CNN in the maskrcnn-rocks registry, and the view widths at
+    // which it finds 5 km and larger craters (its anchors suit craters of 10 to 50 pixels)
+    const CRATER_MODEL_ID = 'lroc_nacr_hero_e0551';
+    const CRATER_MODEL_BEST_VIEW_M = 400000;
+    const CRATER_MODEL_MIN_VIEW_M = 200000;
     const OT_CATALOG_URL = 'https://portal.opentopography.org/API/otCatalog';
     const OPEN_METEO_URL = 'https://api.open-meteo.com/v1/forecast';
 
@@ -1125,9 +1130,10 @@
         return ring;
     }
 
-    // find_objects on the Moon: each SAM 3 crater mask as a circle of the same area at its
-    // centre, checked against the catalogued craters lying wholly in view (craters.score)
-    async function checkCraters(ui, id, out) {
+    // find_objects on the Moon: each crater mask as a circle of the same area at its centre, checked
+    // against the catalogued craters lying wholly in view (craters.score). The view is kept as an
+    // accuracy record of the model when signed in (evaluations.py).
+    async function checkCraters(ui, id, out, { model = 'sam3', name = 'SAM 3' } = {}) {
         const ell = ellipsoid();
         const now = Cesium.JulianDate.now();
         const detections = ui.analysisObjects().filter(o => /crater/.test(o.label) && o.areaM2 > 0).map(o => {
@@ -1142,11 +1148,13 @@
             out.msg('step', 'To check the craters against the catalogues, tilt the camera down so the whole view is ground.');
             return;
         }
+        const edge = (a, b) => distanceM(...[...footprint[a], ...footprint[b]].map(rad));
+        const metres_per_pixel = (edge(0, 1) + edge(3, 2)) / 2 / getViewer().scene.canvas.width;
         let r;
         try {
             const resp = await fetch(PILOT_CRATER_SCORE_URL, {
                 method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ footprint, detections }),
+                body: JSON.stringify({ footprint, detections, model, metres_per_pixel }),
             });
             r = await resp.json().catch(() => ({}));
             if (!resp.ok) throw new Error(r.error || `HTTP ${resp.status}`);
@@ -1158,11 +1166,11 @@
         const pct = (v) => v === null ? '-' : `${Math.round(v * 100)}%`;
         const floor = fmtKm(r.complete_km);
         if (!r.catalogued && !r.detections) {
-            out.msg('step', `No catalogued crater of ${floor} or larger lies wholly in view, and SAM 3 outlined none that size, ` +
+            out.msg('step', `No catalogued crater of ${floor} or larger lies wholly in view, and ${name} outlined none that size, ` +
                 'so there is nothing to check here. Zoom out to take in more craters.');
             return;
         }
-        out.msg('ai', `Against the crater catalogues (craters of ${floor} and larger lying wholly in view): SAM 3 found ` +
+        out.msg('ai', `Against the crater catalogues (craters of ${floor} and larger lying wholly in view): ${name} found ` +
             `${r.found} of ${r.catalogued} catalogued craters (recall ${pct(r.recall)}), and ${r.matched} of its ` +
             `${r.detections} outlines that size are catalogued craters (precision ${pct(r.precision)}).`);
         r.bins.forEach(b => out.msg('geo', `${b.max_km ? `${b.min_km} to ${b.max_km} km` : `${b.min_km} km and larger`}: ` +
@@ -1177,13 +1185,18 @@
         r.sources.forEach(s => out.msg('step', `Source: ${s}`));
         clearCraterCheck();
         const ds = new Cesium.CustomDataSource('ai-pilot-crater-check');
-        r.found_craters.forEach(c => ds.entities.add(craterRing(c, CRATER_COLORS.found, 'Found by SAM 3')));
-        r.missed_craters.forEach(c => ds.entities.add(craterRing(c, CRATER_COLORS.missed, 'Missed by SAM 3')));
-        r.false_detections.forEach(c => ds.entities.add(craterRing({ ...c, name: 'SAM 3 outline' }, CRATER_COLORS.unmatched,
+        r.found_craters.forEach(c => ds.entities.add(craterRing(c, CRATER_COLORS.found, `Found by ${name}`)));
+        r.missed_craters.forEach(c => ds.entities.add(craterRing(c, CRATER_COLORS.missed, `Missed by ${name}`)));
+        r.false_detections.forEach(c => ds.entities.add(craterRing({ ...c, name: `${name} outline` }, CRATER_COLORS.unmatched,
             'No catalogued crater matches it')));
         await getViewer().dataSources.add(ds);
         craterCheck = ds;
-        out.noted?.(`Crater check against the LOLA and LROC catalogues (${floor} and larger, wholly in view): ` +
+        const sofar = (r.history || []).find(h => h.model === model && h.source === 'viewer');
+        if (sofar && sofar.views > 1) {
+            out.msg('step', `Over the ${sofar.views} checks of ${name} kept so far: recall ${pct(sofar.recall)} ` +
+                `(${sofar.found} of ${sofar.catalogued}), precision ${pct(sofar.precision)} (${sofar.matched} of ${sofar.detections}).`);
+        }
+        out.noted?.(`Crater check of ${name} against the LOLA and LROC catalogues (${floor} and larger, wholly in view): ` +
             `recall ${pct(r.recall)} (${r.found} of ${r.catalogued}), precision ${pct(r.precision)} (${r.matched} of ${r.detections}).`);
     }
 
@@ -3208,18 +3221,30 @@
             out.goal?.({ goal: a.goal, met: !!data.met, seen, suggestion: String(data.suggestion || '').trim() });
         },
 
-        // SAM 3 through the AI panel's analysis (world-sampler-ui.js findObjects). The outlines
-        // stay on the map; the chat gets counts and, with stats, an area histogram per kind.
+        // SAM 3 through the AI panel's analysis (world-sampler-ui.js findObjects), or on the Moon
+        // with detector crater_model the lab's crater Mask R-CNN. The outlines stay on the map; the
+        // chat gets counts and, with stats, an area histogram per kind.
         async find_objects(a, id, out) {
             const ui = window.worldSamplerUI;
             if (!ui?.findObjects) throw new Error('Object detection is not available on this page');
             const scene = getViewer().scene;
             const settle = Date.now() + 8000;
             await until(() => scene.globe.tilesLoaded || Date.now() > settle, id);
-            const working = out.msg('step', `Finding ${a.objects} with SAM 3 (about 30 s)...`);
+            const craterModel = body === 'moon' && a.detector === 'crater_model';
+            const name = craterModel ? 'The crater model' : 'SAM 3';
+            const working = out.msg('step', `Finding ${a.objects} with ${craterModel ? 'the crater model' : 'SAM 3'} ` +
+                `(about ${craterModel ? 10 : 30} s)...`);
+            if (craterModel && scene.canvas.width) {
+                const fp = viewFootprint();
+                const width = fp && distanceM(...[...fp[3], ...fp[2]].map(rad));
+                if (width && width < CRATER_MODEL_MIN_VIEW_M) {
+                    out.msg('step', `The crater model sees 5 km and larger craters best in a view about ` +
+                        `${fmtM(CRATER_MODEL_BEST_VIEW_M)} across; this one is ${fmtM(width)}. Zoom out for a fair check.`);
+                }
+            }
             let kinds;
             try {
-                kinds = await ui.findObjects(a.objects);
+                kinds = await ui.findObjects(a.objects, craterModel ? { model_id: CRATER_MODEL_ID } : {});
             } finally {
                 working.remove();
             }
@@ -3227,11 +3252,11 @@
             const asked = a.objects.split(',').map(s => s.trim()).filter(Boolean);
             const missing = asked.filter(p => !kinds.some(k => k.label === p));
             if (!kinds.length) {
-                out.msg('step', `SAM 3 found no ${a.objects} in view`);
-                out.noted?.(`SAM 3 found no ${a.objects} in view.`);
+                out.msg('step', `${name} found no ${a.objects} in view`);
+                out.noted?.(`${name} found no ${a.objects} in view.`);
                 return;
             }
-            out.msg('ai', `SAM 3 found ${kinds.map(k => `${k.hist.n} ${k.label}`).join(', ')}`
+            out.msg('ai', `${name} found ${kinds.map(k => `${k.hist.n} ${k.label}`).join(', ')}`
                 + `${missing.length ? `; no ${missing.join(' or ')}` : ''}`);
             const fmt = ui.constructor.formatArea;
             const lines = kinds.map(({ label, hist: { n, stats: s } }) =>
@@ -3242,10 +3267,13 @@
                     if (out.histogram) out.histogram(hist, label, lines[i]);
                     else out.msg('step', lines[i]);
                 });
-                out.msg('step', 'Areas are ground footprints of the SAM 3 masks; neighbours that touch can merge into one');
+                out.msg('step', `Areas are ground footprints of the ${craterModel ? 'crater model' : 'SAM 3'} masks; ` +
+                    'neighbours that touch can merge into one');
             }
-            out.noted?.(`SAM 3 results in view (ground areas): ${lines.join('; ')}.`);
-            if (body === 'moon' && kinds.some(k => /crater/.test(k.label))) await checkCraters(ui, id, out);
+            out.noted?.(`${name} results in view (ground areas): ${lines.join('; ')}.`);
+            if (body === 'moon' && kinds.some(k => /crater/.test(k.label))) {
+                await checkCraters(ui, id, out, craterModel ? { model: CRATER_MODEL_ID, name: 'the crater model' } : {});
+            }
         },
 
         // Scene graphs stored for the view (scene_store): footprints and the world model on the

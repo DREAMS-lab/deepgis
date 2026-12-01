@@ -3011,10 +3011,10 @@ class WorldSamplerUI {
                     const modelIdEl = document.getElementById('maskrcnnRocksModelId');
                     const scoreEl = document.getElementById('maskrcnnRocksScore');
                     const maxDetEl = document.getElementById('maskrcnnRocksMaxDet');
-                    const modelId = modelIdEl ? modelIdEl.value.trim() : '';
+                    const modelId = opts.model_id || (modelIdEl ? modelIdEl.value.trim() : '');
                     if (modelId) requestBody.model_id = modelId;
-                    requestBody.score_threshold = scoreEl ? parseFloat(scoreEl.value) / 100 : 0.5;
-                    requestBody.max_detections = maxDetEl ? parseInt(maxDetEl.value, 10) || 200 : 200;
+                    requestBody.score_threshold = opts.score_threshold ?? (scoreEl ? parseFloat(scoreEl.value) / 100 : 0.5);
+                    requestBody.max_detections = opts.max_detections ?? (maxDetEl ? parseInt(maxDetEl.value, 10) || 200 : 200);
                     statusText.textContent = `Running MaskRCNN Rocks${modelId ? ' (' + modelId + ')' : ''}...`;
                 }
                 
@@ -5333,11 +5333,14 @@ class WorldSamplerUI {
         };
     }
 
-    // The AI pilot's find_objects: SAM 3 on the view with these prompts, then one
-    // {label, hist} per label it found, measured on the ground.
-    async findObjects(prompts) {
-        const outcome = await this.analyzeViewportWithSAM({ type: 'sam3', prompts });
-        if (!outcome.ok) throw new Error(`SAM 3: ${outcome.error}`);
+    // The AI pilot's find_objects: SAM 3 on the view with these prompts (or, with model_id, that
+    // Mask R-CNN checkpoint of the maskrcnn-rocks registry), then one {label, hist} per label it
+    // found, measured on the ground.
+    async findObjects(prompts, { model_id } = {}) {
+        const outcome = await this.analyzeViewportWithSAM(model_id
+            ? { type: 'maskrcnn_rocks', model_id, score_threshold: 0.5, max_detections: 300 }
+            : { type: 'sam3', prompts });
+        if (!outcome.ok) throw new Error(`${model_id ? 'Mask R-CNN' : 'SAM 3'}: ${outcome.error}`);
         const byLabel = new Map();
         this.analysisObjects().forEach((o) => {
             if (!byLabel.has(o.label)) byLabel.set(o.label, []);

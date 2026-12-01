@@ -1,9 +1,13 @@
 import json
 
-from django.test import SimpleTestCase
+from django.contrib.auth import get_user_model
+from django.test import SimpleTestCase, TestCase
 
+from deepgis_xr.apps.core.models import ModelEvaluation, ModelVersion
 from deepgis_xr.apps.web import craters
 from deepgis_xr.apps.web.views import pilot
+
+User = get_user_model()
 
 COPERNICUS = (9.62, -20.08)
 # Cratered highlands: about 20 catalogued craters lie wholly inside a 6 degree box here
@@ -113,6 +117,13 @@ class PilotCraterTests(SimpleTestCase):
                          ("craters over 7.5 kilometres", 7.5), ("craters >= 30 km", 30), ("show craters here", None)):
             self.assertEqual(pilot.crater_min_km(text), km, text)
 
+    def test_crater_model_from_the_message(self):
+        for text in ("find the craters with the crater model", "run Mask R-CNN on these craters",
+                     "detect craters using the maskrcnn crater detector"):
+            self.assertTrue(pilot.CRATER_MODEL.search(text), text)
+        for text in ("find the craters with SAM 3", "show the crater catalogue"):
+            self.assertIsNone(pilot.CRATER_MODEL.search(text), text)
+
     def test_moon_accepts_the_craters_layer(self):
         plan = [{"type": "show_layer", "kind": "craters", "place": "Tycho"}]
         self.assertEqual(pilot.clean_actions(plan, body="moon"), plan)
@@ -120,3 +131,43 @@ class PilotCraterTests(SimpleTestCase):
         self.assertIn("- craters:", pilot.planet_prompt("moon"))
         self.assertIn('"kind": "craters"', pilot.planet_prompt("moon"))
         self.assertNotIn("craters:", pilot.planet_prompt("mars"))
+
+
+class CraterRecordTests(TestCase):
+    def post(self, **extra):
+        ring = box(*HIGHLANDS, 3)
+        dets = as_detections(craters.near(*HIGHLANDS, 300))[::2]
+        return self.client.post("/label/api/pilot/craters/score/",
+                                json.dumps({"footprint": ring, "detections": dets, **extra}),
+                                content_type="application/json")
+
+    def test_anonymous_checks_are_scored_not_kept(self):
+        r = self.post(model="sam3").json()
+        self.assertFalse(r["recorded"])
+        self.assertEqual(r["history"], [])
+        self.assertEqual(ModelEvaluation.objects.count(), 0)
+        self.assertNotIn("recorded", self.post().json())
+
+    def test_signed_in_checks_accumulate_per_model(self):
+        self.client.force_login(User.objects.create_user("pilot"))
+        first = self.post(model="sam3", metres_per_pixel=150).json()
+        second = self.post(model="sam3").json()
+        self.post(model="lroc_nacr_hero_e0551")
+        self.assertTrue(first["recorded"])
+        self.assertEqual(ModelEvaluation.objects.filter(model_version__name="sam3").count(), 2)
+        self.assertEqual(ModelVersion.objects.count(), 2)
+        pooled = second["history"][0]
+        self.assertEqual((pooled["model"], pooled["views"]), ("sam3", 2))
+        self.assertEqual(pooled["catalogued"], 2 * first["catalogued"])
+        self.assertEqual(pooled["recall"], first["recall"])
+        ev = ModelEvaluation.objects.filter(metres_per_pixel=150).get()
+        self.assertEqual((ev.body, ev.source, ev.reference_found), ("moon", "viewer", first["found"]))
+        self.assertTrue(ev.details["bins"])
+
+        listed = self.client.get("/label/api/pilot/craters/scores/").json()["models"]
+        self.assertEqual({m["model"] for m in listed}, {"sam3", "lroc_nacr_hero_e0551"})
+        self.assertEqual(self.client.get("/label/api/pilot/craters/scores/", {"source": "x"}).status_code, 400)
+
+    def test_rejects_a_bad_model_id(self):
+        for model in ("../etc", "", 7, "A" * 200):
+            self.assertEqual(self.post(model=model).status_code, 400, model)

@@ -225,6 +225,10 @@ def _analyze_viewport_maskrcnn_rocks(
             }, status=500)
 
         predictions = api_result.get('predictions', {}) or {}
+        # The registry's space checkpoints are the Moon and Mars crater models; with no label
+        # table configured for them the service names every detection after the rocks.
+        crater_model = ((api_result.get('model') or {}).get('category') == 'space'
+                        and not api_result.get('label_names'))
         num_detections = int(predictions.get('count', 0) or 0)
         print(f"✓ Found {num_detections} rocks via remote API")
 
@@ -256,7 +260,7 @@ def _analyze_viewport_maskrcnn_rocks(
                 bbox = [0.0, 0.0, 0.0, 0.0]
 
             score = float(api_scores[i]) if i < len(api_scores) else 0.0
-            label = api_labels[i] if i < len(api_labels) else 'rock'
+            label = 'crater' if crater_model else (api_labels[i] if i < len(api_labels) else 'rock')
             area = api_areas[i] if i < len(api_areas) else None
             mask_rle = api_masks[i] if i < len(api_masks) else None
             polygons_norm = (
