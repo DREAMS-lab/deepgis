@@ -12,5 +12,5 @@ TiledGISLabel) derives from that code. Those portions remain available under
 the Apache License, Version 2.0; a copy is in
 licenses/deepgis-v1-APACHE-2.0.txt.
 
-The 2016-2021 history is kept on the deprecated branch of
+The 2016-2021 code is on the deprecated branch (tag v1-final) of
 https://github.com/DREAMS-lab/deepgis.

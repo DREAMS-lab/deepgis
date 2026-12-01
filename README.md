@@ -576,8 +576,9 @@ where the data say little (`scene_store/traits.py`; an exact GP in torch).
 
 1. **Clone the repository**
    ```bash
-   git clone https://github.com/Earth-Innovation-Hub/deepgis-xr.git
-   cd deepgis-xr
+   git lfs install         # the 3D models under staticfiles/models/ are LFS objects
+   git clone https://github.com/DREAMS-lab/deepgis.git
+   cd deepgis
    cp .env.example .env    # then edit
    ```
 
@@ -1907,9 +1908,10 @@ Paper.js, PostgreSQL), and was developed there until 2021 by Sandeep Dcunha,
 Jnaneshwar Das, Harish Anand, Abhijeet Singh, Zhiang Chen, Rinku Nemade and
 others. DeepGIS-XR, started in December 2024, is its successor: the labeling
 data model in `deepgis_xr/apps/core` grew out of that code, and the globe,
-AI analysis, world model, pilot and live vehicles were added around it. The
-2016–2021 history is on the `deprecated` branch of
-[DREAMS-lab/deepgis](https://github.com/DREAMS-lab/deepgis).
+AI analysis, world model, pilot and live vehicles were added around it. In
+November 2026 DeepGIS-XR became master of this repository; both histories are
+part of master, the 2016–2021 code is on the `deprecated` branch (tag
+`v1-final`), and the old side branches are under `legacy/`.
 
 ---
 
@@ -1956,8 +1958,11 @@ DeepGIS‑XR builds on concepts and systems originally developed for the [Oceano
 
 ## 📧 Contact & Support
 
-- **Repository**: [Earth-Innovation-Hub/deepgis-xr](https://github.com/Earth-Innovation-Hub/deepgis-xr)
-- **Issues**: [GitHub Issues](https://github.com/Earth-Innovation-Hub/deepgis-xr/issues)
+- **Repository**: [DREAMS-lab/deepgis](https://github.com/DREAMS-lab/deepgis)
+- **Issues**: [GitHub Issues](https://github.com/DREAMS-lab/deepgis/issues)
+- Until 2026-11-30 DeepGIS-XR was developed at
+  [Earth-Innovation-Hub/deepgis-xr](https://github.com/Earth-Innovation-Hub/deepgis-xr),
+  now archived; its full history is part of this repository.
 
 ---
 
