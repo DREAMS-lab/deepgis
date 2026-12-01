@@ -516,7 +516,7 @@ class PilotChatTests(TestCase):
         self.assertEqual(args["json_schema"], pilot.PLANET_LAYER_SCHEMAS["moon"])
         self.assertIn("3D globe of the Moon", args["system_prompt"])
         kinds = args["json_schema"]["properties"]["actions"]["items"]["properties"]["kind"]["enum"]
-        self.assertEqual(kinds, ["elevation", "slope", "contours"])
+        self.assertEqual(kinds, ["elevation", "slope", "contours", "craters"])
 
     def test_body_without_layers_gets_no_layer_schema(self):
         self.client.force_login(self.user)

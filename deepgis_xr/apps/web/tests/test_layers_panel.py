@@ -42,7 +42,7 @@ class LayersPanelTests(TestCase):
 
     def test_planet_catalogs(self):
         moon = pilot.layer_catalog("moon")
-        self.assertEqual(moon["kinds"], ["elevation", "slope", "contours"])
+        self.assertEqual(moon["kinds"], ["elevation", "slope", "contours", "craters"])
         self.assertEqual((moon["colormaps"], moon["colormap_kinds"], moon["signin_kinds"]), ([], [], []))
         self.assertEqual(moon["radius_m"], list(pilot.PLANET_LIMITS["radius_m"]))
         self.assertEqual(pilot.layer_catalog("venus")["kinds"], [])
@@ -53,7 +53,7 @@ class LayersPanelTests(TestCase):
             grouped = [k for _, ks in cat["groups"] for k in ks]
             self.assertEqual(sorted(grouped), sorted(cat["kinds"]), body)
             self.assertTrue(all(ks for _, ks in cat["groups"]), body)
-        self.assertEqual(pilot.layer_catalog("moon")["groups"], [["Terrain", ["elevation", "slope", "contours"]]])
+        self.assertEqual(pilot.layer_catalog("moon")["groups"], [["Terrain", ["elevation", "slope", "contours", "craters"]]])
         self.assertNotIn("Other", [t for t, _ in pilot.layer_catalog("earth")["groups"]])
 
     def test_search_page_has_data_layers_and_tile_catalog(self):
