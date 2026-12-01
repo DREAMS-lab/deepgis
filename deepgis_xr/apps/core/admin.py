@@ -5,7 +5,7 @@ from django.utils.html import format_html
 from .models import (
     Image, ImageLabel, ImageSourceType, CategoryType, ImageFilter,
     Color, TiledGISLabel, RasterImage, CategoryLabel, Labeler,
-    TrainingDataset, TrainingLabel, ModelVersion,
+    TrainingDataset, TrainingLabel, ModelVersion, ModelEvaluation,
     Mission, MissionWaypoint, Simulation,
 )
 
@@ -222,3 +222,11 @@ class SimulationAdmin(admin.ModelAdmin):
     list_filter = ('kind', 'status', 'commands')
     search_fields = ('slug', 'name', 'world', 'container')
     ordering = ('position', 'name')
+
+
+@admin.register(ModelEvaluation)
+class ModelEvaluationAdmin(admin.ModelAdmin):
+    list_display = ('model_version', 'benchmark', 'source', 'body', 'reference_found', 'reference_count',
+                    'detection_matched', 'detection_count', 'recall', 'precision', 'created_at')
+    list_filter = ('benchmark', 'source', 'body', 'model_version')
+    readonly_fields = ('created_at',)

@@ -764,6 +764,48 @@ class ModelVersion(models.Model):
         return self.status == 'deployed'
 
 
+class ModelEvaluation(models.Model):
+    """One scored view: a model version's detections checked against a reference.
+
+    The reference is a catalogue or a set of labels (``benchmark`` names which).
+    Counts are kept rather than rates so views can be pooled: recall is
+    reference_found / reference_count and precision detection_matched /
+    detection_count over any set of rows.
+    """
+
+    SOURCES = [
+        ('viewer', 'Check in the viewer'),
+        ('benchmark', 'Offline benchmark'),
+    ]
+
+    model_version = models.ForeignKey(ModelVersion, on_delete=models.CASCADE, related_name='evaluations')
+    benchmark = models.CharField(max_length=100, help_text="What it was scored against, e.g. 'moon_crater_catalogues'")
+    source = models.CharField(max_length=20, choices=SOURCES)
+    body = models.CharField(max_length=20, default='earth')
+    footprint = models.JSONField(help_text='The scored area, [[lon, lat], ...]')
+    metres_per_pixel = models.FloatField(null=True, blank=True, help_text='Ground size of a pixel in the image the model saw')
+    reference_count = models.IntegerField(help_text='Reference objects that count in this view')
+    reference_found = models.IntegerField(help_text='Of those, how many a detection matched')
+    detection_count = models.IntegerField(help_text='Detections that count in this view')
+    detection_matched = models.IntegerField(help_text='Of those, how many matched a reference object')
+    recall = models.FloatField(null=True, blank=True)
+    precision = models.FloatField(null=True, blank=True)
+    details = models.JSONField(default=dict, blank=True, help_text='Per-size counts, the match rule, the run it came from')
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name='model_evaluations')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['benchmark', 'model_version']),
+            models.Index(fields=['-created_at']),
+        ]
+
+    def __str__(self):
+        return f"{self.model_version} on {self.benchmark} ({self.reference_found}/{self.reference_count} found)"
+
+
 class Simulation(models.Model):
     """One OpenUAV desktop. Several robots can share it.
 

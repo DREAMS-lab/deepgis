@@ -240,6 +240,8 @@ CRATER_MIN_KM = re.compile(
     r"\b(?:larger|bigger|wider|greater|more|over|above|at least)(?:\s+than)?\s+(\d+(?:\.\d+)?)\s*(?:km|kilomet\w*)\b"
     r"|\b(\d+(?:\.\d+)?)\s*(?:km|kilomet\w*)\s+(?:and|or)\s+(?:larger|bigger|wider|more|above|up)\b"
     r"|(?:>=?|\u2265)\s*(\d+(?:\.\d+)?)\s*(?:km|kilomet\w*)", re.IGNORECASE)
+# "with the crater model", "use Mask R-CNN": on the Moon find_objects runs the lab's crater detector, not SAM 3
+CRATER_MODEL = re.compile(r"\b(?:crater (?:detection )?model|crater detector|mask ?r-?cnn|lroc nac model)\b", re.IGNORECASE)
 
 # Layers fetched through this server's relays (pilot_ocean, pilot_topo), which need a sign-in
 SIGNIN_LAYER_KINDS = ("sea_temp", "chlorophyll", "lidar_dem")
@@ -502,7 +504,7 @@ PLANET_LAYER_RULES = """- Use show_layer for any request to show, colour or map 
 
 CRATER_RULES = """
 - Use show_layer with kind craters to show, mark, outline, list or count catalogued craters. It has no size field: the viewer applies a size the user names ("larger than 10 km"). Never state crater counts, sizes or names in reply; the viewer lists them with their sources.
-- Here find_objects for craters also checks SAM 3's outlines against the crater catalogues and reports how many catalogued craters it found; use it for "how well does SAM 3 find craters" or "score the crater detections".
+- Here find_objects for craters also checks the outlines against the crater catalogues and reports how many catalogued craters it found; use it for "how well does SAM 3 find craters" or "score the crater detections". When the user names the crater model or Mask R-CNN, the viewer runs the lab's crater detector instead of SAM 3; the action is the same.
 - Example: "show the craters near Copernicus larger than 10 km" -> [{"type": "show_layer", "kind": "craters", "place": "Copernicus"}]"""
 
 
@@ -1390,11 +1392,14 @@ def pilot_chat(request):
             break
     cmap = named_colormap(message) if body == "earth" else None
     min_km = crater_min_km(message) if body == "moon" else None
+    crater_model = body == "moon" and CRATER_MODEL.search(message)
     for a in actions:
         if cmap and a["type"] == "show_layer" and a.get("kind") in RASTER_KINDS:
             a["colormap"] = cmap
         if min_km and a["type"] == "show_layer" and a.get("kind") == "craters":
             a["min_km"] = min_km
+        if crater_model and a["type"] == "find_objects" and "crater" in a["objects"]:
+            a["detector"] = "crater_model"
     view = data.get("view")
     if isinstance(view, dict) and view.get("activity") == "orbiting":
         actions = while_orbiting(actions, goal_check=message.startswith(GOAL_CHECK_PREFIX))
@@ -1407,6 +1412,8 @@ def pilot_chat(request):
             fields = ("type", "undo")
         elif a["type"] == "show_layer":
             fields = (*FIELD_ORDER, "min_km")
+        elif a["type"] == "find_objects":
+            fields = (*FIELD_ORDER, "detector")
         else:
             fields = FIELD_ORDER
         return {k: a[k] for k in fields if k in a}

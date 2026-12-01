@@ -1,7 +1,8 @@
 """
 Lunar crater catalogues for the Moon viewer (craters.py): the craters layer and
-the check of SAM 3 crater outlines against the catalogues. Both are public,
-read-only and keep nothing.
+the check of crater outlines against the catalogues. Both are public; a check
+by a signed-in user that names its model is kept as an accuracy record
+(evaluations.py), and /craters/scores/ pools those records per model.
 """
 
 import json
@@ -11,7 +12,7 @@ from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
 
-from .. import craters
+from .. import craters, evaluations
 
 CACHE_SEC = 86400
 MAX_RADIUS_M = 1500000
@@ -42,8 +43,9 @@ def pilot_craters(request):
 @csrf_exempt
 @require_POST
 def pilot_crater_score(request):
-    """POST {footprint: [[lon, lat], ...], detections: [{lon, lat, diameter_km}]} -> recall,
-    precision and the found, missed and unmatched craters (craters.score)."""
+    """POST {footprint: [[lon, lat], ...], detections: [{lon, lat, diameter_km}], model?, metres_per_pixel?}
+    -> recall, precision and the found, missed and unmatched craters (craters.score). With a model id
+    and a signed-in user the view is recorded, and `history` pools that model's records so far."""
     try:
         data = json.loads(request.body)
     except ValueError:
@@ -56,8 +58,32 @@ def pilot_crater_score(request):
         return JsonResponse({"error": "footprint must be 3 to 16 [lon, lat] points"}, status=400)
     if not isinstance(dets, list) or len(dets) > craters.MAX_DETECTIONS:
         return JsonResponse({"error": f"detections must be a list of at most {craters.MAX_DETECTIONS}"}, status=400)
+    model = data.get("model")
+    if model is not None and not (isinstance(model, str) and evaluations.MODEL_ID.match(model)):
+        return JsonResponse({"error": "model must be a registry id such as sam3"}, status=400)
+    mpp = data.get("metres_per_pixel")
+    mpp = float(mpp) if _finite(mpp) and 0 < mpp < 1e6 else None
     try:
         result = craters.score([d for d in dets if isinstance(d, dict)], ring)
     except ValueError as e:
         return JsonResponse({"error": f"The view cannot be scored: {e}"}, status=400)
+    if model:
+        result["recorded"] = False
+        if request.user.is_authenticated and (result["catalogued"] or result["detections"]):
+            evaluations.record(model, result, ring, metres_per_pixel=mpp, user=request.user)
+            result["recorded"] = True
+        result["history"] = evaluations.summary(model_id=model)
     return JsonResponse(result)
+
+
+@require_GET
+def pilot_crater_scores(request):
+    """GET [?model=&source=viewer|benchmark] -> each model's recall and precision pooled over its records."""
+    model = request.GET.get("model") or None
+    source = request.GET.get("source") or None
+    if model and not evaluations.MODEL_ID.match(model):
+        return JsonResponse({"error": "bad model id"}, status=400)
+    if source and source not in dict(evaluations.ModelEvaluation.SOURCES):
+        return JsonResponse({"error": "source must be viewer or benchmark"}, status=400)
+    return JsonResponse({"benchmark": evaluations.CRATER_BENCHMARK,
+                         "models": evaluations.summary(model_id=model, source=source)})
