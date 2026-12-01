@@ -1,8 +1,8 @@
 # DeepGIS technical report
 
 IEEE-style technical report on DeepGIS (`IEEEtran`, journal mode): the viewer, the AI pilot,
-viewport perception, the spatiotemporal world model, live vehicles and digital twins, and the
-WebXR cockpit. It presents DeepGIS as a geospatial mission operations system for field science
+viewport perception, the spatiotemporal world model, live vehicles and digital twins (including
+PDDL planning for two twins and SPAR-generated domains), and the WebXR cockpit. It presents DeepGIS as a geospatial mission operations system for field science
 and exploration, and `sec:lunar` sets out what carries over to lunar surface operations and what
 does not. Tempe measurements (store census, land use, detector repeatability, rover
 readings, sampling maps, and the fused map) are in the companion experiments report, not
