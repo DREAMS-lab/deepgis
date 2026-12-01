@@ -24,7 +24,7 @@
 
 \newcommand{\code}[1]{\texttt{#1}}
 
-\markboth{DeepGIS Technical Report, November 2026}%
+\markboth{DeepGIS Technical Report, December 2026}%
 {Das: DeepGIS: A Geospatial Mission Operations System with a Spatiotemporal World Model}
 
 \begin{document}
@@ -35,12 +35,14 @@ with a Spatiotemporal World Model}
 \author{Jnaneshwar~Das%
 \thanks{J.~Das is with the Earth Innovation Hub and the DREAMS Lab, School of Earth and Space
 Exploration, Arizona State University, Tempe, AZ, USA (e-mail: jdas@earthinnovationhub.org).}%
-\thanks{Technical report, version of 28 November 2026. The world-model formalism in
+\thanks{Technical report, version of 1 December 2026. The world-model formalism in
 Section~\ref{sec:world} matches the deployed factor graph, including the registration of a rover
 reading to the entity under its laser. Measurements of that model on Tempe
 are in a companion report~\cite{tempe2026}. It describes the system deployed at
 \url{https://deepgis.org} and the open-source code at
-\url{https://github.com/Earth-Innovation-Hub/deepgis-xr}. Unless stated otherwise, the results are
+\url{https://github.com/DREAMS-lab/deepgis}. DeepGIS and DeepGIS-XR were merged into that
+repository in November 2026; the earlier Earth-Innovation-Hub/deepgis-xr repository is archived.
+Unless stated otherwise, the results are
 single runs on the live system or in simulation, not rates.}}
 
 \maketitle
@@ -138,7 +140,7 @@ elevation model, so the Earth system also serves as an analogue of a surface mis
 and a ground segment. It is an operations system in function and not yet in assurance:
 Section~\ref{sec:limits} lists what a mission would still require.
 
-This report describes the system as deployed in November 2026: the architecture
+This report describes the system as deployed in December 2026: the architecture
 (Section~\ref{sec:arch}), the viewer and its data layers (Section~\ref{sec:viewer}), the AI pilot
 (Section~\ref{sec:pilot}), viewport perception (Section~\ref{sec:perception}), the spatiotemporal
 world model (Section~\ref{sec:world}) and the pilot's questions over it
@@ -235,9 +237,10 @@ supervisors for each robot. The registry database is SQLite; the observations da
 only PostgreSQL instance, routed by a Django database router so that no long read can lock the
 registry.
 
-At the commit of 27~November 2026 the \code{deepgis\_xr} package has about 49{,}000 lines of Python
-and 9{,}500 lines of HUD JavaScript, 319 test methods in 21 files, and 402 commits since December
-2024.
+At commit \code{f677d42} of 1~December 2026 the \code{deepgis\_xr} Django package in the public
+repository \url{https://github.com/DREAMS-lab/deepgis} has about 50{,}000 lines of Python and
+9{,}700 lines of HUD JavaScript, 342 test methods in 24 files, and 949 commits after the
+unrelated-histories merge of DeepGIS with DeepGIS-XR.
 
 %======================================================================
 \section{The Viewer and its Data Layers}
@@ -267,7 +270,10 @@ lab's tile catalog serves drone orthophotos down to 0.68\,cm per pixel and vecto
 222{,}657 segmented rock outlines at a fault-scarp site; because Cesium~1.111 has no vector-tile
 support, vector tiles are rendered server-side to styled PNG tiles, and a small decoder answers
 point queries against them. The Moon and planet viewers use the same HUD with planetary imagery,
-terrain-derived layers and the IAU gazetteer for place names.
+terrain-derived layers and the IAU gazetteer for place names. On the Moon a \code{craters} layer
+draws catalogued rims from the LOLA large-crater catalogue (diameters of 20\,km and above, whole
+Moon) and the LROC 5--20\,km database within $60^\circ$ of the equator, about 24{,}500 rims in
+all~\cite{smith2010lola,robinson2010lroc}.
 
 %======================================================================
 \section{The AI Pilot}
@@ -305,7 +311,8 @@ Action & What the page does \\
 \code{place\_model} & stand a catalogued 3D model on the terrain \\
 \code{describe\_view}, \code{check\_view} & vision model on the frame; check a goal for the view \\
 \code{follow\_vehicle} & ride a live robot's camera or chase it \\
-\code{find\_objects} & SAM~3 on the view: outlines, counts, area histogram \\
+\code{find\_objects} & SAM~3 on the view: outlines, counts, area histogram; on the Moon, crater
+detection (SAM~3 or the crater Mask R-CNN) checked against the LOLA/LROC catalogues \\
 \code{show\_scene\_graphs} & stored captures and the world model in view \\
 \code{world\_uncertain},\newline\code{world\_confidence},\newline\code{capture\_quality},\newline\code{world\_changes} & questions over the world model (Section~\ref{sec:worldpilot}) \\
 \midrule
@@ -797,9 +804,11 @@ Need at the Moon & DeepGIS today, on Earth & Missing for the Moon \\
 \midrule
 A site record that changes as the base is built &
 World objects with a category belief and an existence belief that fades unless the object is seen
-again; every fact dated twice; questions ``as it was then'' (Section~\ref{sec:world}) &
-A lunar taxonomy (crater, boulder, regolith, shadow, hardware) and detectors trained for it.
-Today's taxonomy is urban \\
+again; every fact dated twice; questions ``as it was then'' (Section~\ref{sec:world}). On the Moon,
+\code{find\_objects} detects craters and checks them against the LOLA/LROC catalogues, and a crater
+Mask R-CNN (\code{detector: crater\_model}) runs on the same frame &
+A lunar world-model taxonomy (boulder, regolith, shadow, hardware, and crater as a stored class)
+that absorbs those detections. The world-model taxonomy itself is still the Earth urban one \\
 \addlinespace
 Orbital imagery reconciled with the view from the surface &
 Rover readings registered to map objects by the view the rover had of them; looks toward the sun
@@ -824,9 +833,11 @@ model (Section~\ref{sec:robots}) &
 Lunar gravity, a lunar vehicle, and a verified flight \\
 \addlinespace
 Hazards for landing and driving &
-Not in the current system. The lab's earlier work mapped rock outlines from drone orthophotos of a
-fault scarp, with their size and shape distributions~\cite{chen2023espl} &
-A boulder detector for orbital and rover imagery, and its output in the world model \\
+Crater detection from orbital imagery with a catalogue check (found, missed and unmatched rims).
+The lab's earlier work mapped rock outlines from drone orthophotos of a fault scarp, with their
+size and shape distributions~\cite{chen2023espl} &
+A boulder detector for orbital and rover imagery, and crater or boulder outputs stored as
+world-model entities \\
 \addlinespace
 One picture for crew, ground and software agents &
 The globe on a screen or in a headset, questions in plain language, and read-only tools for agents
@@ -838,13 +849,21 @@ The headset path has not run on a physical headset \\
 
 On the Moon itself, the viewer already draws Lunar Reconnaissance Orbiter Camera imagery down to
 narrow-angle detail~\cite{robinson2010lroc} over laser-altimeter terrain~\cite{smith2010lola},
-with elevation, slope and contour layers and the IAU place names. A model of a base stands on the
-rim of Shackleton crater as a place the pilot can fly to and orbit, and \code{create\_twin} builds
-a simulation from the lunar elevation model under the crosshair. Three defects matter at the south
-pole in particular. The map tiles are equirectangular and pinch at the pole, so slope shows radial
-streaks and the imagery a seam at the latitudes of most interest. A polar projection is the first
-fix. There are no illumination, shadow or temperature layers, which near the pole decide where a
-vehicle can go and when. And the twin's vehicle is an Earth multirotor under Earth gravity.
+with elevation, slope, contour and crater-catalogue layers and the IAU place names. A model of a
+base stands on the rim of Shackleton crater as a place the pilot can fly to and orbit, and
+\code{create\_twin} builds a simulation from the lunar elevation model under the crosshair. Asking
+the pilot to find craters runs \code{find\_objects} against the frame: SAM~3 by default, or the
+crater Mask R-CNN (\code{lroc\_nacr\_hero\_e0551} on the rocks service) when the request names that
+model. Outlines are scored one-to-one against the catalogues that lie wholly in the view, and the
+page draws found, missed and unmatched rims. Signed-in users can keep those scores as
+\code{ModelEvaluation} rows against a named model version---a first accuracy record, not yet a
+refit. Overlay placement off Earth uses the body's ellipsoid rather than Cesium's Earth
+\code{pickPosition}, which otherwise lands tens of kilometres underground. Three defects still
+matter at the south pole in particular. The map tiles are equirectangular and pinch at the pole, so
+slope shows radial streaks and the imagery a seam at the latitudes of most interest. A polar
+projection is the first fix. There are no illumination, shadow or temperature layers, which near
+the pole decide where a vehicle can go and when. And the twin's vehicle is an Earth multirotor
+under Earth gravity.
 
 DeepGIS is not flight or mission software. What it offers a lunar programme is an analogue that
 runs every day: a rover with a camera, a laser and a spectrometer on a thin link, a ground segment
@@ -881,8 +900,9 @@ associating a detection with an entity.
 finds the same object again, and what counting each image once does to existence
 beliefs~\cite{tempe2026}. That is agreement between runs of one detector, not a check that the
 label is right, and the feedback table was empty when those queries were made. No source's
-confusion table has been refit, and no model is retrained on stored labels. The unknown label
-and the geometry priors make that visible rather than solve it. The sampler of
+confusion table has been refit, and no model is retrained on stored labels; signed-in crater
+scores now leave \code{ModelEvaluation} accuracy records, a first step toward that loop. The
+unknown label and the geometry priors make that visible rather than solve it. The sampler of
 Section~\ref{sec:sampler} closes one loop, for the virtual camera, and it is paid in the model's
 own entropy. The next steps are a small ground-truth set, enough corrections to start the refit,
 and a path for the rover's bulk recordings. Its keyframe readings already arrive and register on
