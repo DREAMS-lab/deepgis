@@ -1,0 +1,16 @@
+DeepGIS
+Copyright (c) 2016-2026 the DeepGIS contributors
+
+DeepGIS-XR (2024 onward) is released under the MIT License (LICENSE).
+
+It continues DeepGIS, the image annotation and semantic mapping tool developed
+in the DREAMS Laboratory at Arizona State University from 2016 to 2021 and
+released under the Apache License, Version 2.0. The labeling data model in
+deepgis_xr/apps/core (Color, CategoryType, ImageSourceType, Image, Labeler,
+ImageWindow, ImageLabel, CategoryLabel, ImageFilter, TiledLabel, RasterImage,
+TiledGISLabel) derives from that code. Those portions remain available under
+the Apache License, Version 2.0; a copy is in
+licenses/deepgis-v1-APACHE-2.0.txt.
+
+The 2016-2021 history is kept on the deprecated branch of
+https://github.com/DREAMS-lab/deepgis.
