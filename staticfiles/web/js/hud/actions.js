@@ -627,6 +627,9 @@
     const TILE_CATALOG_URL = '/api/v1/tile-catalog/';
     const TILES_URL = window.MBTILES_SERVER_OVERRIDE || 'https://mbtiles.deepgis.org';
     const PILOT_FEATURE_URL = '/label/api/pilot/feature/';
+    // Lunar crater catalogues on this server (views/craters.py)
+    const PILOT_CRATERS_URL = '/label/api/pilot/craters/';
+    const PILOT_CRATER_SCORE_URL = '/label/api/pilot/craters/score/';
     const OT_CATALOG_URL = 'https://portal.opentopography.org/API/otCatalog';
     const OPEN_METEO_URL = 'https://api.open-meteo.com/v1/forecast';
 
@@ -960,11 +963,11 @@
         return tableHtml([['Name', q.name], ...rows], [['View on OpenStreetMap', `https://www.openstreetmap.org/${q.osm_id}`]]);
     }
 
-    function circlePositions(lon, lat, radius) {
+    function circlePositions(lon, lat, radius, segments = 128) {
         const R = bodyR();
         const pts = [];
-        for (let k = 0; k <= 128; k++) {
-            const t = 2 * Math.PI * k / 128;
+        for (let k = 0; k <= segments; k++) {
+            const t = 2 * Math.PI * k / segments;
             const la = lat + radius * Math.sin(t) / R;
             pts.push(Cesium.Cartesian3.fromRadians(lon + radius * Math.cos(t) / (R * Math.cos(lat)), la, 0, ellipsoid()));
         }
@@ -1079,6 +1082,111 @@
         };
     }
 
+    const fmtKm = (km) => `${km >= 100 ? Math.round(km) : km.toFixed(1)} km`;
+    const CRATER_COLORS = { lola: '#ff9f1c', lroc: '#22d3ee', found: '#4ade80', missed: '#f43f5e', unmatched: '#e879f9' };
+
+    // A crater {lon, lat (degrees), diameter_km, name?, source?} as a rim circle on the ground
+    function craterRing(c, color, note) {
+        const r = c.diameter_km * 500;
+        const title = c.name ? `${c.name} (${fmtKm(c.diameter_km)})` : `Crater, ${fmtKm(c.diameter_km)}`;
+        const source = { lola: 'LOLA large crater catalogue (Head et al. 2010)',
+                         lroc: 'LROC 5-20 km crater database (Povilaitis et al. 2017)' }[c.source];
+        return {
+            name: title,
+            description: tableHtml([['Name', c.name], ['Diameter', fmtKm(c.diameter_km)],
+                ['Centre', `${c.lat.toFixed(3)}°, ${c.lon.toFixed(3)}°`], ['Catalogue', source], ['Check', note]]),
+            polyline: {
+                positions: circlePositions(rad(c.lon), rad(c.lat), r, c.diameter_km >= 20 ? 96 : 48),
+                clampToGround: true, width: c.diameter_km >= 20 ? 2.5 : 1.5,
+                material: Cesium.Color.fromCssColorString(color).withAlpha(0.9),
+            },
+        };
+    }
+
+    let craterCheck = null; // data source of the latest crater check
+
+    function clearCraterCheck() {
+        if (craterCheck) getViewer().dataSources.remove(craterCheck, true);
+        craterCheck = null;
+    }
+
+    // The view's ground footprint as [[lon, lat]] in degrees on this body, or null when a corner misses the ground
+    function viewFootprint() {
+        const scene = getViewer().scene, canvas = scene.canvas;
+        const w = Math.max(canvas.clientWidth - 1, 0), h = Math.max(canvas.clientHeight - 1, 0);
+        const ring = [];
+        for (const [x, y] of [[0, 0], [w, 0], [w, h], [0, h]]) {
+            const ray = scene.camera.getPickRay(new Cesium.Cartesian2(x, y));
+            const hit = ray && scene.globe.pick(ray, scene);
+            if (!hit) return null;
+            const c = Cesium.Cartographic.fromCartesian(hit, ellipsoid());
+            ring.push([deg(c.longitude), deg(c.latitude)]);
+        }
+        return ring;
+    }
+
+    // find_objects on the Moon: each SAM 3 crater mask as a circle of the same area at its
+    // centre, checked against the catalogued craters lying wholly in view (craters.score)
+    async function checkCraters(ui, id, out) {
+        const ell = ellipsoid();
+        const now = Cesium.JulianDate.now();
+        const detections = ui.analysisObjects().filter(o => /crater/.test(o.label) && o.areaM2 > 0).map(o => {
+            const pts = o.entities.flatMap(e => e.polygon?.hierarchy?.getValue(now)?.positions || []);
+            if (!pts.length) return null;
+            const sum = pts.reduce((s, q) => Cesium.Cartesian3.add(s, q, s), new Cesium.Cartesian3());
+            const c = Cesium.Cartographic.fromCartesian(sum, ell);
+            return c && { lon: deg(c.longitude), lat: deg(c.latitude), diameter_km: 2 * Math.sqrt(o.areaM2 / Math.PI) / 1000 };
+        }).filter(Boolean);
+        const footprint = viewFootprint();
+        if (!footprint) {
+            out.msg('step', 'To check the craters against the catalogues, tilt the camera down so the whole view is ground.');
+            return;
+        }
+        let r;
+        try {
+            const resp = await fetch(PILOT_CRATER_SCORE_URL, {
+                method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ footprint, detections }),
+            });
+            r = await resp.json().catch(() => ({}));
+            if (!resp.ok) throw new Error(r.error || `HTTP ${resp.status}`);
+        } catch (e) {
+            out.msg('error', `Crater check: ${e.message || e}`);
+            return;
+        }
+        check(id);
+        const pct = (v) => v === null ? '-' : `${Math.round(v * 100)}%`;
+        const floor = fmtKm(r.complete_km);
+        if (!r.catalogued && !r.detections) {
+            out.msg('step', `No catalogued crater of ${floor} or larger lies wholly in view, and SAM 3 outlined none that size, ` +
+                'so there is nothing to check here. Zoom out to take in more craters.');
+            return;
+        }
+        out.msg('ai', `Against the crater catalogues (craters of ${floor} and larger lying wholly in view): SAM 3 found ` +
+            `${r.found} of ${r.catalogued} catalogued craters (recall ${pct(r.recall)}), and ${r.matched} of its ` +
+            `${r.detections} outlines that size are catalogued craters (precision ${pct(r.precision)}).`);
+        r.bins.forEach(b => out.msg('geo', `${b.max_km ? `${b.min_km} to ${b.max_km} km` : `${b.min_km} km and larger`}: ` +
+            `found ${b.found} of ${b.catalogued} catalogued, ${b.matched} of ${b.detections} outlines matched`));
+        if (r.matched) {
+            out.msg('step', `Matched outlines sit ${pct(r.median_centre_offset)} of the crater radius off centre and measure ` +
+                `${r.median_diameter_ratio.toFixed(2)}× the catalogued diameter (medians).`);
+        }
+        out.msg('step', 'A match is an outline centred within half a catalogued crater\'s radius, with a diameter within 1.5× of it. ' +
+            `${r.unscored_detections ? `${r.unscored_detections} smaller or edge-cut outlines are not scored. ` : ''}` +
+            'Green rims: found; red: missed; violet: outlines with no catalogued crater (an uncatalogued crater or a false detection).');
+        r.sources.forEach(s => out.msg('step', `Source: ${s}`));
+        clearCraterCheck();
+        const ds = new Cesium.CustomDataSource('ai-pilot-crater-check');
+        r.found_craters.forEach(c => ds.entities.add(craterRing(c, CRATER_COLORS.found, 'Found by SAM 3')));
+        r.missed_craters.forEach(c => ds.entities.add(craterRing(c, CRATER_COLORS.missed, 'Missed by SAM 3')));
+        r.false_detections.forEach(c => ds.entities.add(craterRing({ ...c, name: 'SAM 3 outline' }, CRATER_COLORS.unmatched,
+            'No catalogued crater matches it')));
+        await getViewer().dataSources.add(ds);
+        craterCheck = ds;
+        out.noted?.(`Crater check against the LOLA and LROC catalogues (${floor} and larger, wholly in view): ` +
+            `recall ${pct(r.recall)} (${r.found} of ${r.catalogued}), precision ${pct(r.precision)} (${r.matched} of ${r.detections}).`);
+    }
+
     const needTerrain = (title) => {
         if (!hasTerrain()) throw new Error(`${title} needs a terrain model, and ${bodyInfo().name || body} has none here`);
     };
@@ -1124,6 +1232,32 @@
                     globe: { contour: { spacing } },
                     lines: [['step', `Contour lines every ${fmtH(spacing)} (${fmtH(h[0])} to ${fmtH(h[h.length - 1])} within ${fmtM(radius)} of ${p.label}).`]],
                     sources: [terrainSource()],
+                };
+            },
+        },
+        craters: {
+            title: 'Craters', radius: planetRadius,
+            async load(p, radius, a = {}) {
+                const params = { lat: deg(p.lat).toFixed(5), lon: deg(p.lon).toFixed(5), radius_m: String(Math.round(radius)) };
+                if (a.min_km) params.min_km = String(a.min_km);
+                const j = await serverJson(PILOT_CRATERS_URL, params, 'crater catalogue', 'The crater catalogue');
+                const size = a.min_km ? ` of ${fmtKm(a.min_km)} and larger` : '';
+                if (!j.total) {
+                    return { lines: [], sources: [], empty: `No catalogued craters${size} centred within ${fmtM(radius)} of ${p.label}` };
+                }
+                const shown = j.craters.length;
+                const lines = [['step', `${j.total} catalogued craters${size} centred within ${fmtM(radius)} of ${p.label}: ` +
+                    `${j.by_source.lola} of 20 km and larger (orange rims), ${j.by_source.lroc} of 5 to 20 km (cyan)` +
+                    `${shown < j.total ? `; the ${shown} largest are drawn` : ''}. Click a rim for its size.`]];
+                j.craters.slice(0, 8).forEach(c => lines.push(['geo',
+                    `${c.name || 'Unnamed crater'}: ${fmtKm(c.diameter_km)} across, ${fmtM(c.distance_km * 1000)} from the centre`]));
+                if (j.complete_km >= 20 && !a.min_km) {
+                    lines.push(['step', 'Poleward of 60° only craters of 20 km and larger are catalogued, so smaller ones are not drawn there.']);
+                }
+                return {
+                    entities: j.craters.map(c => craterRing(c, CRATER_COLORS[c.source])),
+                    lines,
+                    sources: j.sources,
                 };
             },
         },
@@ -2974,6 +3108,7 @@
                 }
                 if (res.decorate) res.decorate(e, e.properties ? e.properties.getValue(now) : {});
             });
+            (res.entities || []).forEach(e => ds.entities.add(e));
             const ring = res.ring || (!res.area && radius ? { lon: p.lon, lat: p.lat, radius } : null);
             if (ring) {
                 ds.entities.add({
@@ -3023,6 +3158,7 @@
         async hide_layer(a, id, out, quiet) {
             const viewer = getViewer();
             const kinds = a.kind ? [a.kind] : [...shownLayers.keys()];
+            if (!quiet && (!a.kind || a.kind === 'craters')) clearCraterCheck();
             const removed = kinds.filter(k => shownLayers.has(k));
             const recolour = removed.some(k => globeLayers.has(k));
             removed.forEach(k => {
@@ -3109,6 +3245,7 @@
                 out.msg('step', 'Areas are ground footprints of the SAM 3 masks; neighbours that touch can merge into one');
             }
             out.noted?.(`SAM 3 results in view (ground areas): ${lines.join('; ')}.`);
+            if (body === 'moon' && kinds.some(k => /crater/.test(k.label))) await checkCraters(ui, id, out);
         },
 
         // Scene graphs stored for the view (scene_store): footprints and the world model on the

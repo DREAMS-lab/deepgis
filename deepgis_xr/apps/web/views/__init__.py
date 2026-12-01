@@ -69,6 +69,7 @@ from .rock_label import (
 from .models_3d import get_3d_model, list_stl_models
 from .pilot import pilot_assess, pilot_chat, pilot_describe, pilot_models, pilot_ocean, pilot_robot_command, pilot_topo
 from .features import pilot_feature
+from .craters import pilot_crater_score, pilot_craters
 from .vehicles import (vehicle_frame, vehicle_frame_image, vehicle_pose, vehicle_product, vehicle_product_json,
                        vehicles_live, vehicles_nearby)
 from .twin_access import twin_access
@@ -120,6 +121,8 @@ __all__ = [
     "pilot_robot_command",
     "pilot_topo",
     "pilot_feature",
+    "pilot_craters",
+    "pilot_crater_score",
     "vehicle_pose",
     "vehicles_live",
     "vehicles_nearby",

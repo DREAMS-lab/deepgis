@@ -1228,7 +1228,7 @@ class WorldSamplerUI {
         const points = [];
         corners.forEach((screenPos) => {
             let cartesian;
-            if (scene.pickPositionSupported) {
+            if (scene.pickPositionSupported && Cesium.Ellipsoid.WGS84.equals(ellipsoid)) {
                 try {
                     cartesian = scene.pickPosition(screenPos);
                 } catch (e) {
@@ -1239,7 +1239,7 @@ class WorldSamplerUI {
                 cartesian = scene.camera.pickEllipsoid(screenPos, ellipsoid);
             }
             if (cartesian) {
-                const c = Cesium.Cartographic.fromCartesian(cartesian);
+                const c = Cesium.Cartographic.fromCartesian(cartesian, ellipsoid);
                 points.push({
                     lon: Cesium.Math.toDegrees(c.longitude),
                     lat: Cesium.Math.toDegrees(c.latitude)
@@ -1428,8 +1428,11 @@ class WorldSamplerUI {
         const canvas = scene.canvas;
         const w = Math.max((canvas.clientWidth || 0) - 1, 0);
         const h = Math.max((canvas.clientHeight || 0) - 1, 0);
+        // On the Moon and Mars the depth-buffer pick lands tens of km under the surface, about twice
+        // the true range, so only the globe and the ellipsoid are picked there.
         const pickPositionSupported = scene.pickPositionSupported &&
-            scene.mode === Cesium.SceneMode.SCENE3D;
+            scene.mode === Cesium.SceneMode.SCENE3D &&
+            Cesium.Ellipsoid.WGS84.equals(scene.globe.ellipsoid);
 
         const pickAt = (x, y) => {
             const sp = new Cesium.Cartesian2(x, y);
@@ -1448,7 +1451,7 @@ class WorldSamplerUI {
                 cart = scene.camera.pickEllipsoid(sp, scene.globe.ellipsoid);
             }
             if (!Cesium.defined(cart)) return null;
-            const c = Cesium.Cartographic.fromCartesian(cart);
+            const c = Cesium.Cartographic.fromCartesian(cart, this.bodyEllipsoid());
             return {
                 lon: Cesium.Math.toDegrees(c.longitude),
                 lat: Cesium.Math.toDegrees(c.latitude)
@@ -1557,8 +1560,8 @@ class WorldSamplerUI {
         }
         // Cesium's worker measures each edge after a round trip through Cartesian coordinates. Along a
         // parallel, an edge of a few cm can come back with zero rhumb-line length, and rendering then stops.
-        const ell = Cesium.Ellipsoid.WGS84;
-        const carto = (p) => ell.cartesianToCartographic(Cesium.Cartesian3.fromDegrees(p[0], p[1]));
+        const ell = this.bodyEllipsoid();
+        const carto = (p) => ell.cartesianToCartographic(Cesium.Cartesian3.fromDegrees(p[0], p[1], 0, ell));
         const zeroEdge = (a, b) => Math.abs(a[1] - b[1]) < 1e-6
             && !(new Cesium.EllipsoidRhumbLine(carto(a), carto(b), ell).surfaceDistance > 0);
         for (let i = 0; i < pts.length && pts.length >= 3; i++) {
@@ -1598,6 +1601,7 @@ class WorldSamplerUI {
         const flat = this.viewer.scene.mode !== Cesium.SceneMode.SCENE3D;
         const polygon = entity.polygon;
         if (polygon) {
+            this.placeOnBody(entity);
             polygon.heightReference = flat
                 ? Cesium.HeightReference.NONE
                 : Cesium.HeightReference.CLAMP_TO_GROUND;
@@ -1609,7 +1613,7 @@ class WorldSamplerUI {
                 if (ring && ring.length) {
                     const sum = ring.reduce((acc, p) => Cesium.Cartesian3.add(acc, p, acc), new Cesium.Cartesian3());
                     const centre = Cesium.Cartesian3.divideByScalar(sum, ring.length, sum);
-                    entity.position = Cesium.Ellipsoid.WGS84.scaleToGeodeticSurface(centre, centre) || centre;
+                    entity.position = this.bodyEllipsoid().scaleToGeodeticSurface(centre, centre) || centre;
                 }
             }
         }
@@ -1618,6 +1622,30 @@ class WorldSamplerUI {
                 ? Cesium.HeightReference.NONE
                 : Cesium.HeightReference.CLAMP_TO_GROUND;
         }
+    }
+
+    // The globe's ellipsoid: WGS84 on Earth, the body's sphere on the Moon and Mars.
+    bodyEllipsoid() {
+        return this.viewer?.scene?.globe?.ellipsoid || Cesium.Ellipsoid.WGS84;
+    }
+
+    // Cesium 1.111's GeoJsonDataSource always builds positions on WGS84. On another body that puts
+    // a polygon thousands of km off the surface, where it neither draws nor measures; move it onto
+    // the globe's ellipsoid at the same longitude and latitude, once per entity.
+    placeOnBody(entity) {
+        const ell = this.bodyEllipsoid();
+        if (Cesium.Ellipsoid.WGS84.equals(ell) || !(entity.entityCollection?.owner instanceof Cesium.GeoJsonDataSource)) return;
+        this._onBody = this._onBody || new WeakSet();
+        if (this._onBody.has(entity)) return;
+        this._onBody.add(entity);
+        const move = (p) => {
+            const c = Cesium.Ellipsoid.WGS84.cartesianToCartographic(p);
+            return c ? Cesium.Cartesian3.fromRadians(c.longitude, c.latitude, 0, ell) : p;
+        };
+        const moveHierarchy = (h) => new Cesium.PolygonHierarchy(
+            (h.positions || []).map(move), (h.holes || []).map(moveHierarchy));
+        const h = entity.polygon.hierarchy?.getValue(Cesium.JulianDate.now());
+        if (h) entity.polygon.hierarchy = moveHierarchy(h);
     }
 
     resultDataSources() {
@@ -2432,7 +2460,7 @@ class WorldSamplerUI {
         const centre = new Cesium.Cartesian2(scene.canvas.clientWidth / 2, scene.canvas.clientHeight / 2);
         const ray = camera.getPickRay(centre);
         const ground = ray && scene.globe.pick(ray, scene);
-        const target = ground && Cesium.Cartographic.fromCartesian(ground);
+        const target = ground && Cesium.Cartographic.fromCartesian(ground, this.bodyEllipsoid());
         const switchTo = (id, fallback) => {
             const btn = document.getElementById(id);
             if (btn) btn.click(); else fallback();
@@ -4162,7 +4190,7 @@ class WorldSamplerUI {
             const [a, b] = [centroids.get(e.source), centroids.get(e.target)];
             ds.entities.add({
                 polyline: {
-                    positions: Cesium.Cartesian3.fromDegreesArray([a[0], a[1], b[0], b[1]]),
+                    positions: Cesium.Cartesian3.fromDegreesArray([a[0], a[1], b[0], b[1]], this.bodyEllipsoid()),
                     width: 2 + 2 * w,
                     material: color.withAlpha(0.45 + 0.5 * w),
                     clampToGround: true,
@@ -4477,7 +4505,7 @@ class WorldSamplerUI {
             ds.entities.add({
                 name: `Scene graph ${c.captured_at}`,
                 polyline: {
-                    positions: Cesium.Cartesian3.fromDegreesArray(ring.flat()),
+                    positions: Cesium.Cartesian3.fromDegreesArray(ring.flat(), this.bodyEllipsoid()),
                     width: i === 0 ? 3 : 1.5,
                     material: Cesium.Color.fromCssColorString('#38bdf8').withAlpha(0.95 - 0.6 * age),
                     clampToGround: true,
@@ -4582,7 +4610,7 @@ class WorldSamplerUI {
             const ring = this.cleanGeoRing(e.geo_polygon);
             if (!ring) return;
             const color = Cesium.Color.fromCssColorString(css);
-            const positions = Cesium.Cartesian3.fromDegreesArray(ring.flat());
+            const positions = Cesium.Cartesian3.fromDegreesArray(ring.flat(), this.bodyEllipsoid());
             ds.entities.add({
                 name: `${label}: ${e.category.replace(/_/g, ' ')} #${e.id}`,
                 polygon: { hierarchy: positions, material: color.withAlpha(0.3) },
@@ -4604,7 +4632,7 @@ class WorldSamplerUI {
         const ray = this.viewer.camera.getPickRay(new Cesium.Cartesian2(scene.canvas.clientWidth / 2, scene.canvas.clientHeight / 2));
         const ground = ray && scene.globe.pick(ray, scene);
         if (ground) {
-            const c = Cesium.Cartographic.fromCartesian(ground);
+            const c = Cesium.Cartographic.fromCartesian(ground, this.bodyEllipsoid());
             return [Cesium.Math.toDegrees(c.longitude), Cesium.Math.toDegrees(c.latitude)];
         }
         const bbox = this.worldViewBbox();
@@ -5219,7 +5247,7 @@ class WorldSamplerUI {
         if (!ring) return;
         this.removeDataSource('reviewDataSource');
         const ds = new Cesium.CustomDataSource('Review');
-        const positions = Cesium.Cartesian3.fromDegreesArray(ring.flat());
+        const positions = Cesium.Cartesian3.fromDegreesArray(ring.flat(), this.bodyEllipsoid());
         const shape = ds.entities.add({
             polygon: {
                 hierarchy: new Cesium.PolygonHierarchy(positions),

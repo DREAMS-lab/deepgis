@@ -222,7 +222,7 @@ PLANET_ACTION_TYPES = tuple(t for t in ACTION_TYPES if t not in EARTH_ONLY_TYPES
 PLANET_LAYER_ACTION_TYPES = tuple(t for t in ACTION_TYPES if t not in ("follow_vehicle", *WORLD_TYPES))
 # Layers drawn from each body's terrain or elevation map (PLANET_LAYERS in hud/actions.js)
 PLANET_LAYER_KINDS = {
-    "moon": ("elevation", "slope", "contours"),
+    "moon": ("elevation", "slope", "contours", "craters"),
     "mars": ("elevation",),
     "pluto": ("elevation",),
 }
@@ -230,7 +230,16 @@ PLANET_LAYER_DOCS = {
     "elevation": "elevation (topography, height) as a colour heat map stretched over the area, with the measured height range",
     "slope": "terrain slope (steepness) as a colour map",
     "contours": "elevation contour lines",
+    "craters": "catalogued impact craters drawn as rim circles, with their diameters and the IAU names of named ones, "
+               "from the LOLA catalogue (20 km and larger, whole Moon) and the LROC catalogue (5 to 20 km, within "
+               "60 degrees of the equator). Also for \"crater rims\", \"crater catalogue\", \"how many craters\" or "
+               "\"craters larger than N km\" requests; the viewer reads a size the user names by itself",
 }
+# "craters larger than 10 km", "10 km and bigger": the smallest crater size the user asks for
+CRATER_MIN_KM = re.compile(
+    r"\b(?:larger|bigger|wider|greater|more|over|above|at least)(?:\s+than)?\s+(\d+(?:\.\d+)?)\s*(?:km|kilomet\w*)\b"
+    r"|\b(\d+(?:\.\d+)?)\s*(?:km|kilomet\w*)\s+(?:and|or)\s+(?:larger|bigger|wider|more|above|up)\b"
+    r"|(?:>=?|\u2265)\s*(\d+(?:\.\d+)?)\s*(?:km|kilomet\w*)", re.IGNORECASE)
 
 # Layers fetched through this server's relays (pilot_ocean, pilot_topo), which need a sign-in
 SIGNIN_LAYER_KINDS = ("sea_temp", "chlorophyll", "lidar_dem")
@@ -238,7 +247,7 @@ SIGNIN_LAYER_KINDS = ("sea_temp", "chlorophyll", "lidar_dem")
 LAYER_GROUPS = (
     ("Hazards", ("faults", "flood", "fires")),
     ("Ground", ("geology", "landcover", "soils")),
-    ("Terrain", ("elevation", "slope", "contours", "lidar_dem", "topo_datasets")),
+    ("Terrain", ("elevation", "slope", "contours", "craters", "lidar_dem", "topo_datasets")),
     ("Water", ("river", "sea_temp", "chlorophyll")),
     ("Remote sensing", ("surface_temp", "ndvi", "site_imagery", "site_features")),
     ("Weather now", ("humidity", "air_temp")),
@@ -491,6 +500,11 @@ PLANET_LAYER_RULES = """- Use show_layer for any request to show, colour or map 
 - Never state heights, ranges or slopes in reply; the viewer measures them and lists them with their source.
 - Example: "orbit Tycho and show elevation as a colormap" -> [{{"type": "show_layer", "kind": "elevation", "place": "Tycho"}}, {{"type": "orbit", "place": "Tycho"}}]"""
 
+CRATER_RULES = """
+- Use show_layer with kind craters to show, mark, outline, list or count catalogued craters. It has no size field: the viewer applies a size the user names ("larger than 10 km"). Never state crater counts, sizes or names in reply; the viewer lists them with their sources.
+- Here find_objects for craters also checks SAM 3's outlines against the crater catalogues and reports how many catalogued craters it found; use it for "how well does SAM 3 find craters" or "score the crater detections".
+- Example: "show the craters near Copernicus larger than 10 km" -> [{"type": "show_layer", "kind": "craters", "place": "Copernicus"}]"""
+
 
 def planet_prompt(body):
     kinds = PLANET_LAYER_KINDS.get(body, ())
@@ -501,6 +515,8 @@ def planet_prompt(body):
                    "\n- hide_layer: remove a layer. Fields: kind (omit to remove every layer).\n")
         slope_words = ", slope or contours" if "slope" in kinds else ""
         rules = PLANET_LAYER_RULES.format(slope_words=slope_words)
+        if "craters" in kinds:
+            rules += CRATER_RULES
     else:
         actions, rules = "", "- There are no data layers here; if asked for one, say so in reply."
     return PLANET_PROMPT.format(body=BODIES[body], layer_actions=actions, layer_rules=rules)
@@ -817,6 +833,13 @@ def named_colormap(message):
     found = {cm for word, cm in COLORMAP_WORDS.items()
              if re.search(rf"\b{re.escape(word)}\b", message, re.IGNORECASE)}
     return found.pop() if len(found) == 1 else None
+
+
+def crater_min_km(message):
+    """The smallest crater diameter in km the message asks for, or None."""
+    m = CRATER_MIN_KM.search(message)
+    km = float(next(g for g in m.groups() if g)) if m else 0.0
+    return min(km, 2000.0) if km > 0 else None
 
 
 COMPASS = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
@@ -1366,9 +1389,12 @@ def pilot_chat(request):
         if actions or not PROMISE_RE.search(reply):
             break
     cmap = named_colormap(message) if body == "earth" else None
+    min_km = crater_min_km(message) if body == "moon" else None
     for a in actions:
         if cmap and a["type"] == "show_layer" and a.get("kind") in RASTER_KINDS:
             a["colormap"] = cmap
+        if min_km and a["type"] == "show_layer" and a.get("kind") == "craters":
+            a["min_km"] = min_km
     view = data.get("view")
     if isinstance(view, dict) and view.get("activity") == "orbiting":
         actions = while_orbiting(actions, goal_check=message.startswith(GOAL_CHECK_PREFIX))
@@ -1379,6 +1405,8 @@ def pilot_chat(request):
             fields = ("type", "vehicle_class", "count", "width_m", "length_m")
         elif a["type"] == "retire_entity":
             fields = ("type", "undo")
+        elif a["type"] == "show_layer":
+            fields = (*FIELD_ORDER, "min_km")
         else:
             fields = FIELD_ORDER
         return {k: a[k] for k in fields if k in a}
