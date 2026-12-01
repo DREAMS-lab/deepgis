@@ -1,0 +1,16 @@
+version: 2
+updates:
+  # Security updates only (no routine version bumps), one grouped PR per
+  # directory instead of one per package.
+  - package-ecosystem: pip
+    directories:
+      - "/"
+      - "/services/*"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    groups:
+      security:
+        applies-to: security-updates
+        patterns:
+          - "*"
