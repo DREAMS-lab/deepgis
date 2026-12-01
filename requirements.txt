@@ -57,7 +57,8 @@ dj-database-url==2.3.0
 # Re-add when fronting with a CDN.
 
 # --- Imaging / media -----------------------------------------------------------
-Pillow==13.0.0
+# Pillow 13 needs Python 3.11; the web image runs Python 3.10.
+Pillow==12.3.0
 opencv-python==4.11.0.86
 ImageIO==2.37.2
 scikit-image==0.24.0
@@ -127,6 +128,7 @@ idna==3.11
 python-dateutil==2.9.0.post0
 PyYAML==6.0.3
 packaging==25.0
-filelock==4.2.1
+# filelock 4.2 needs Python 3.11; 4.1.0 is the newest for 3.10.
+filelock==4.1.0
 psutil==7.2.0
 tqdm==4.67.1
