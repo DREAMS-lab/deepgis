@@ -191,6 +191,51 @@ class FieldReadingStoreTests(TransactionTestCase):
         self.assertEqual((b["surface"], b["link"]), (None, None))
         self.assertIn("kept", b["unlinked"])
 
+    def test_reading_card_lists_everything_about_one_reading(self):
+        from django.contrib.auth import get_user_model
+        from django.test import Client
+
+        from django.contrib.gis.geos import Point
+
+        from deepgis_xr.apps.web import field_readings
+
+        row = self._row(
+            0, 90.0, pitch_deg=-3.0, alt_amsl=12.0, width=640, height=480,
+            target=Point(-122.0, 36.97, srid=4326),
+            spectrum={"indices": {"nir_red": 1.4}, "notes": ["saturated at 700 nm"],
+                      "footprint": {"diameter_m": 1.2}, "reference": {"reflectance": 0.5}},
+            sky={"sun": {"azimuth_deg": 200, "elevation_deg": 30}},
+            aim={"source": "ekf", "azimuth_deg": 90.0, "elevation_deg": -3.0, "sigma_m": 5.0,
+                 "hit_height_m": 1.6},
+            surface={"label": "hedge", "shares": {"hedge": 0.7, "sky": 0.02}, "centre": "hedge",
+                     "patch": [0.5, 0.5, 0.208]},
+            analysis={"image": "A hedge fills the frame.", "combined": "The laser reads the hedge."})
+        user = get_user_model().objects.create_user("card-reader", password="pw")
+        client = Client()
+        self.assertEqual(client.get(f"/label/api/field-readings/{row.pk}/").status_code, 401)
+        client.force_login(user)
+        with mock.patch.object(field_readings, "enabled", return_value=True):
+            got = client.get(f"/label/api/field-readings/{row.pk}/")
+            missing = client.get("/label/api/field-readings/999999/")
+        self.assertEqual(missing.status_code, 404)
+        body = got.json()
+        self.assertEqual((body["frame_w"], body["frame_h"], body["patch"]), (640, 480, [0.5, 0.5, 0.208]))
+        self.assertIsNone(body["frame"])
+        text = {label: value for label, value in body["rows"]}
+        self.assertIn("6.00", text["Laser"])
+        self.assertIn("hedge", text["Surface"])
+        self.assertIn("laser on hedge", text["Surface"])
+        self.assertIn("90.0", text["Aim"])
+        self.assertIn("1.6", text["Aim"])
+        self.assertIn("nir_red", text["Spectrum"])
+        self.assertIn("0.50", text["Reference panel"])
+        self.assertIn("saturated", text["Spectrometer"])
+        self.assertIn("hedge", text["What the photo shows"].lower())
+        self.assertIn("reference panel", text["Evidence"])
+        self.assertIn("Speed", text)
+        self.assertIn("Sun", text)
+        self.assertIn("Altitude", text)
+
     def test_same_view_takes_the_earlier_label(self):
         from deepgis_xr.apps.web import field_surface
         from deepgis_xr.apps.web.models import FieldReading

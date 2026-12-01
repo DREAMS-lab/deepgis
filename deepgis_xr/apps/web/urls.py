@@ -81,6 +81,7 @@ urlpatterns = [
     path('label/api/vehicles/product/', views.vehicle_product, name='vehicle_product'),  # instrument readings posted beside the frames
     path('label/api/vehicles/<str:vid>/product/<str:kind>.json', views.vehicle_product_json, name='vehicle_product_json'),
     path('label/api/field-readings/', field_readings.geojson, name='field_readings'),
+    path('label/api/field-readings/<int:pk>/', field_readings.reading_card, name='field_reading_card'),
     path('label/api/field-readings/<int:pk>/frame.jpg', field_readings.frame_image, name='field_reading_frame'),
     # nginx auth_request target for the OpenUAV twin panel (views/twin_access.py)
     path('label/api/twin-access/', views.twin_access, name='twin_access'),
