@@ -14,7 +14,7 @@ signed-in superuser can rebuild it with
 network disabled.
 
 - `deepgis_techreport.tex` – source (bibliography inline, diagrams in TikZ)
-- `deepgis_techreport.pdf` – built copy (28 November 2026, 10 pages, built on the lab GPU host)
+- `deepgis_techreport.pdf` – built copy (1 December 2026, 11 pages, built on the lab GPU host)
 - `figures/` – figures specific to the report; the others come from `docs/images/`
 
 Build from this directory with two `pdflatex` passes. With Docker:
