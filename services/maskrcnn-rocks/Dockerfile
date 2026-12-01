@@ -3,7 +3,7 @@
 # (bishop_jezero_field, gobabeb_namib, tornado/eureka, hypolith, c3 ablations...)
 #
 # Mirrors the container pattern of the grounding-dino-api container that already
-# runs on tesseract (jdas@192.168.0.232) at port 5000, so that deepgis-xr can
+# runs on tesseract (gpu-host) at port 5000, so that deepgis-xr can
 # route to it with a single new env var (MASKRCNN_ROCKS_API_URL).
 
 FROM pytorch/pytorch:2.3.0-cuda12.1-cudnn8-runtime

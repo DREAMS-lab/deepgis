@@ -2,7 +2,7 @@
 
 A REST service that serves every rock-focused Mask R-CNN checkpoint in
 `/mnt/22tb-hdd/maskrcnn/terrestrial/`, patterned on the `groundingdino-api`
-container already running on tesseract (`jdas@192.168.0.232:5000`).
+container already running on tesseract (`gpu-host:5000`).
 
 > **Flagship model:** `bishop_hero_e0004` — `bishop_jezero_field/epoch_0004.param`
 > (168 MB, June 2020, md5 `c5d06109`).  This is the Bishop / Jezero-analog
@@ -80,7 +80,7 @@ from the checkpoint's `backbone.body.conv1.weight.shape[1]`).
 ## Build & run (on tesseract)
 
 ```bash
-# from ~/maskrcnn-rocks/ on jdas@192.168.0.232:
+# from ~/maskrcnn-rocks/ on gpu-host:
 docker compose build
 docker compose up -d
 docker logs -f maskrcnn-rocks-api
@@ -106,7 +106,7 @@ One env var and one router branch in
 
 ```python
 MASKRCNN_ROCKS_API_URL = os.environ.get(
-    "MASKRCNN_ROCKS_API_URL", "http://192.168.0.232:5002")
+    "MASKRCNN_ROCKS_API_URL", "http://gpu-host:5002")
 ```
 
 and
@@ -156,7 +156,7 @@ family default `model_id` automatically. To use it:
 
 ```bash
 # .env
-MASKRCNN_API_URL=http://192.168.0.232:5002
+MASKRCNN_API_URL=http://gpu-host:5002
 # Optional: drop per-family URLs as each family is migrated.
 # MASKRCNN_HYPOLITH_API_URL=
 # ...
@@ -167,7 +167,7 @@ gradual: leave them all set, set `MASKRCNN_API_URL` too, then drop
 them one by one once the unified container has been verified for
 each family in production.
 
-### Server-side rollout on `192.168.0.232`
+### Server-side rollout on `gpu-host`
 
 1. **Bring up the unified container** on 5002 with all eight family
    weight bundles bind-mounted, and no `DEFAULT_MODEL_ID` (the
@@ -184,11 +184,11 @@ each family in production.
 2. **Verify the registry**:
 
    ```bash
-   curl http://192.168.0.232:5002/api/models | jq '.models | length'
+   curl http://gpu-host:5002/api/models | jq '.models | length'
    # Expect 50+ entries spanning all eight families.
    curl -F 'file=@viewport.jpg' \
         -F 'model_id=gobabeb_hero_e0011' \
-        http://192.168.0.232:5002/api/predict | jq '.predictions.count'
+        http://gpu-host:5002/api/predict | jq '.predictions.count'
    ```
 
 3. **Shim the legacy ports** for non-Django direct clients (operator
@@ -211,7 +211,7 @@ each family in production.
 
    ```bash
    docker stop maskrcnn-hypolith-api && docker rm $_
-   curl -F 'file=@viewport.jpg' http://192.168.0.232:5004/api/predict
+   curl -F 'file=@viewport.jpg' http://gpu-host:5004/api/predict
    #   ^ now goes through the shim; should still return hypolith
    #   detections because the shim injects model_id=gobabeb_hero_e0011.
    ```
@@ -221,8 +221,8 @@ each family in production.
    :5002 (skipping the shims entirely):
 
    ```bash
-   # .env on 192.168.0.186
-   MASKRCNN_API_URL=http://192.168.0.232:5002
+   # .env on deepgis-host
+   MASKRCNN_API_URL=http://gpu-host:5002
    docker compose up -d --no-deps web celery_worker
    ```
 

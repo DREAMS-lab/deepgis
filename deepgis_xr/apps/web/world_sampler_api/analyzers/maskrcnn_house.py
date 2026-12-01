@@ -3,7 +3,7 @@ MaskRCNN-House (Tornado/Eureka) instance-segmentation analyzer branch.
 
 Dispatched when ``model_type=maskrcnn_house``. Proxies the viewport
 image to the remote ``maskrcnn-house-api`` Flask service
-(``http://192.168.0.232:5003`` by default), which is the same Docker
+(``http://gpu-host:5003`` by default), which is the same Docker
 image as ``maskrcnn-rocks`` (``services/maskrcnn-rocks/`` in this
 repo) configured at runtime to serve Zhiang Chen's Tornado/Eureka
 damage-detection checkpoint
@@ -92,7 +92,7 @@ def _analyze_viewport_maskrcnn_house(
                 message='MaskRCNN House API is not configured',
                 suggestion=(
                     'Set MASKRCNN_HOUSE_API_URL '
-                    '(e.g. http://192.168.0.232:5003) or set MASKRCNN_API_URL '
+                    '(e.g. http://gpu-host:5003) or set MASKRCNN_API_URL '
                     'to a unified maskrcnn container in the web container '
                     'environment.'
                 ),

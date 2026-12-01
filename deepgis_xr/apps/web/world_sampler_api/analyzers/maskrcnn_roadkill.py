@@ -3,7 +3,7 @@ MaskRCNN-Roadkill analyzer branch.
 
 Dispatched when ``model_type=maskrcnn_roadkill``. Proxies the viewport
 image to the remote ``maskrcnn-roadkill-api`` Flask service
-(``http://192.168.0.232:5006`` by default), which serves Sarah's
+(``http://gpu-host:5006`` by default), which serves Sarah's
 DeepGIS roadkill detector (default checkpoint
 ``roadkill__sarah_e0004``, classes ``background, roadkill``).
 
@@ -26,7 +26,7 @@ _BRANCH = RemoteMaskRCNNBranch(
     results_subdir='maskrcnn_roadkill_results',
     folder_prefix='maskrcnn_roadkill',
     container_name='maskrcnn-roadkill-api',
-    suggested_default_url='http://192.168.0.232:5006',
+    suggested_default_url='http://gpu-host:5006',
     default_model_id='roadkill__sarah_e0004',
     log_emoji='🦝',
 )

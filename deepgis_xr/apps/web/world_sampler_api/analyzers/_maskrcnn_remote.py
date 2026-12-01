@@ -118,7 +118,7 @@ class RemoteMaskRCNNBranch:
     suggested_default_url: str
     """Best-guess default URL surfaced in the configuration error
     message when ``settings_key`` is unset (e.g.
-    ``http://192.168.0.232:5004``).
+    ``http://gpu-host:5004``).
     """
 
     default_model_id: Optional[str] = None

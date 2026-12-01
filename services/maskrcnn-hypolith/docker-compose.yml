@@ -12,7 +12,7 @@ version: "3.8"
 #   * 26 sibling ablation checkpoints in the same `gobabeb_*` family
 #     (rock_*/c3_*/dem_*) are also reachable by model_id without restart
 #
-# Service grid on tesseract (jdas@192.168.0.232):
+# Service grid on tesseract (gpu-host):
 #   groundingdino-api               :5000
 #   groundedsam2-api                :5001
 #   maskrcnn-rocks-api              :5002   (bishop_ntl_rgb_e0049, [background, rock])

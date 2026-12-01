@@ -3,7 +3,7 @@ MaskRCNN-NewLife analyzer branch.
 
 Dispatched when ``model_type=maskrcnn_newlife``. Proxies the viewport
 image to the remote ``maskrcnn-newlife-api`` Flask service
-(``http://192.168.0.232:5007`` by default), which serves the DeepGIS
+(``http://gpu-host:5007`` by default), which serves the DeepGIS
 "new life" / biology ground-imagery Mask R-CNN (default checkpoint
 ``new_life_hero_e0008``, classes ``background, organism``).
 
@@ -28,7 +28,7 @@ _BRANCH = RemoteMaskRCNNBranch(
     results_subdir='maskrcnn_newlife_results',
     folder_prefix='maskrcnn_newlife',
     container_name='maskrcnn-newlife-api',
-    suggested_default_url='http://192.168.0.232:5007',
+    suggested_default_url='http://gpu-host:5007',
     default_model_id='new_life_hero_e0008',
     log_emoji='🌱',
 )

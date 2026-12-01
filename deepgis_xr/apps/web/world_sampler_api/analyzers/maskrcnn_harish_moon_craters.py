@@ -3,7 +3,7 @@ MaskRCNN-Harish-Moon-Craters analyzer branch.
 
 Dispatched when ``model_type=maskrcnn_harish_moon_craters``. Proxies
 the viewport image to the remote ``maskrcnn-harish-moon-craters-api``
-Flask service (``http://192.168.0.232:5009`` by default), which
+Flask service (``http://gpu-host:5009`` by default), which
 serves Harish Anand's lunar LROC-NAC crater Mask R-CNN (default
 checkpoint ``hanand_stragglers_download.openuas.us_e0099``, classes
 ``background, crater``).
@@ -28,7 +28,7 @@ _BRANCH = RemoteMaskRCNNBranch(
     results_subdir='maskrcnn_harish_moon_craters_results',
     folder_prefix='maskrcnn_harish_moon_craters',
     container_name='maskrcnn-harish-moon-craters-api',
-    suggested_default_url='http://192.168.0.232:5009',
+    suggested_default_url='http://gpu-host:5009',
     default_model_id='hanand_stragglers_download.openuas.us_e0099',
     log_emoji='🌒',
 )

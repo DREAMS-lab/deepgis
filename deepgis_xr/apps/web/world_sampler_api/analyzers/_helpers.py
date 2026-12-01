@@ -62,7 +62,7 @@ def _unavailable_response(
 
     The original behaviour was to return ``status=503`` with
     ``{"status": "error", "message": "..."}`` whenever the remote AI
-    host (e.g. ``192.168.0.232:5002``) was unreachable, the env URL
+    host (e.g. ``gpu-host:5002``) was unreachable, the env URL
     was unset, or a request timed out. Because the frontend
     (``staticfiles/web/js/world-sampler-ui.js``) hits this endpoint
     on every viewport change, that turned a transient network blip
