@@ -138,4 +138,3 @@ docs/_build/
 *.backup
 *.orig
 *.rej
-Dockerfile.cpu-backup
