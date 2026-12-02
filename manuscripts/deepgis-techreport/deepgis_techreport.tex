@@ -185,7 +185,12 @@ globe imagery, stores the graph bitemporally~\cite{snodgrass1999}, and infers lo
 \emph{Language models and robots.} SayCan~\cite{ahn2022saycan} and Code as
 Policies~\cite{liang2023cap} ground language in robot skills. DeepGIS takes the narrower position
 of a constrained JSON schema over typed actions, with the server as the gate, reached through the
-Model Context Protocol~\cite{mcp2024}.
+Model Context Protocol~\cite{mcp2024}. Classical planning offers another division of work: the
+language model states what must be true, in the Planning Domain Definition Language
+(PDDL)~\cite{mcdermott1998pddl,fox2003pddl21}, and a planner finds the actions.
+SPAR~\cite{huang2026spar} has a language model write the PDDL domain itself for aerial missions,
+action by action, with a validator correcting it. DeepGIS uses PDDL for requests that involve
+two twins at once, and tests SPAR's generator on that domain (Section~\ref{sec:robots}).
 
 %======================================================================
 \section{System Architecture}
@@ -727,6 +732,37 @@ This is the telemetry and commanding side of the operations system. Every vehicl
 Commands go up only to the lab's twins, and the field rover receives nothing but advice on its
 spectrometer's exposure.
 
+\emph{Goals for two vehicles.} A request such as ``drive the rover 5\,m east, then land the
+multirotor on it'', given to the multirotor and rover twins at the fault-scarp site, needs the
+two vehicles coordinated, and a list of steps per vehicle does not express that. A second path
+therefore turns the sentence into a goal instead of steps. The language model writes the goal as
+facts that must hold at the end, with places given as offsets. Code builds a PDDL problem from
+live telemetry, the site's world file and that goal, and ENHSP~\cite{scala2016enhsp} plans it
+against a hand-written numeric domain that keeps a battery reserve and the multirotor's pad-search
+radius. VAL~\cite{howey2004val} and a local replay check the plan, and it is turned into a partial
+order: a step starts when the steps it depends on have finished, on either vehicle. Goals that
+cannot be met for a known reason, such as a rover pad outside the search radius, are refused before
+planning. The user previews the plan in the twins' panel and presses Fly, and each step goes to
+the vehicle's mission supervisor as the same operator command the step path sends. In an
+experiment on 20 fixed requests~\cite{pddl2026}, three repetitions each, with every plan judged on
+the reference domain, the path was correct in 60 of 60 trials with the Gemma model writing the
+goal and 51 of 60 with Qwen, whose misses were goals that left out one fact. When the same models
+wrote the plan directly, 33 and 38 of 60 were correct: 15 of Gemma's 27 failures landed the
+multirotor on the rover before the rover had reached its place, and both models planned requests
+that cannot be met. On the twins, four requests (one for a single vehicle, two with a dependency and one with
+parallel work) were flown once each: the PDDL path met every goal, and the step path met only the
+single-vehicle one.
+
+\emph{Generated domains.} The domain was written by hand. SPAR's generator~\cite{huang2026spar},
+run on the same two local models with the domain's action descriptions and the site's state
+vocabulary, produced 12 domains, of which 4 planned all 20 requests correctly. Every failing
+domain had one fault: a landing action read a predicate or function that the model had invented
+and nothing set, so with problems built from live state the action could never apply. A check
+for such symbols, added to SPAR's correction loop, raised the count to 8 of 12. The four still
+wrong are exactly the domains in which the check found a symbol left after three rounds, so a
+generator that discards those would keep no wrong domain. A generated domain flew the same four
+twin requests and met every goal. SPAR's retrieved examples did not help on this domain.
+
 \emph{The field rover.} The rover spools telemetry locally and uploads it in gzip batches below
 50\,kbit/s. It posts a 640$\times$480 keyframe every 10\,m, 30$^\circ$ or 30\,s, together with a
 reduced spectrometer reading integrated across the frame and the laser range. Each reading is
@@ -945,7 +981,9 @@ evidence when a pose is optimised, and a landmark subgraph that a rover takes in
 \emph{Evaluation.} The results in this report are single runs on the live system or in
 simulation. The pilot's mapping from sentences to actions and the cockpit's comfort need
 repeated trials. Repeated views of one Tempe image are measured in the companion
-report~\cite{tempe2026}.
+report~\cite{tempe2026}. The PDDL path's twin flights are one per request and condition: they
+show that the step path cannot do those requests, not success rates. PDDL goals are also
+unordered, so a spoken order that no precondition enforces can be lost.
 
 %======================================================================
 \section{Conclusion}
@@ -1100,6 +1138,20 @@ J.~Liang, W.~Huang, F.~Xia, P.~Xu, K.~Hausman, B.~Ichter, P.~Florence, and A.~Ze
 policies: Language model programs for embodied control,'' in \emph{Proc.\ IEEE Int.\ Conf.\
 Robot.\ Autom.\ (ICRA)}, 2023, pp.~9493--9500.
 
+\bibitem{mcdermott1998pddl}
+D.~McDermott, M.~Ghallab, A.~Howe, C.~Knoblock, A.~Ram, M.~Veloso, D.~Weld, and D.~Wilkins,
+``{PDDL}---The Planning Domain Definition Language,'' Yale Center for Computational Vision and
+Control, Tech. Rep. CVC TR-98-003, 1998.
+
+\bibitem{fox2003pddl21}
+M.~Fox and D.~Long, ``{PDDL2.1}: An extension to {PDDL} for expressing temporal planning
+domains,'' \emph{J.\ Artif.\ Intell.\ Res.}, vol.~20, pp.~61--124, 2003.
+
+\bibitem{huang2026spar}
+S.~Huang, Y.~Wu, G.~Shi, G.~S. Sukhatme, and V.~Kumar, ``{SPAR}: Scalable {LLM}-based {PDDL}
+domain generation for aerial robotics,'' in \emph{Proc.\ IEEE/RSJ Int.\ Conf.\ Intell.\ Robots
+Syst.\ (IROS)}, 2026, arXiv:2509.13691.
+
 \bibitem{mcp2024}
 Anthropic, ``Model Context Protocol specification,'' 2024. [Online]. Available:
 \url{https://modelcontextprotocol.io}
@@ -1118,6 +1170,19 @@ pp.~2149--2154.
 S.~Macenski, T.~Foote, B.~Gerkey, C.~Lalancette, and W.~Woodall, ``Robot {Operating System 2}:
 Design, architecture, and uses in the wild,'' \emph{Sci.\ Robot.}, vol.~7, no.~66, p.~eabm6074,
 2022.
+
+\bibitem{scala2016enhsp}
+E.~Scala, P.~Haslum, S.~Thi\'ebaux, and M.~Ram\'irez, ``Interval-based relaxation for general
+numeric planning,'' in \emph{Proc.\ Eur.\ Conf.\ Artif.\ Intell.\ (ECAI)}, 2016, pp.~655--663.
+
+\bibitem{howey2004val}
+R.~Howey, D.~Long, and M.~Fox, ``{VAL}: Automatic plan validation, continuous effects and mixed
+initiative planning using {PDDL},'' in \emph{Proc.\ IEEE Int.\ Conf.\ Tools Artif.\ Intell.\
+(ICTAI)}, 2004, pp.~294--301.
+
+\bibitem{pddl2026}
+J.~Das, ``Experiment: {PDDL} planning for the Locutus robot team,'' DREAMS Lab, experiment
+report, Dec. 2026.
 
 \end{thebibliography}
 
