@@ -35,7 +35,7 @@ with a Spatiotemporal World Model}
 \author{Jnaneshwar~Das%
 \thanks{J.~Das is with the Earth Innovation Hub and the DREAMS Lab, School of Earth and Space
 Exploration, Arizona State University, Tempe, AZ, USA (e-mail: jdas@earthinnovationhub.org).}%
-\thanks{Technical report, version of 1 December 2026. The world-model formalism in
+\thanks{Technical report, version of 2 December 2026. The world-model formalism in
 Section~\ref{sec:world} matches the deployed factor graph, including the registration of a rover
 reading to the entity under its laser. Measurements of that model on Tempe
 are in a companion report~\cite{tempe2026}. It describes the system deployed at
@@ -134,7 +134,11 @@ model: one dated picture of a site, which overhead imagery builds and the rover'
 ground check. Planning is the AI pilot and the sampler, which propose what to do and where to look
 next. Command approval is the confirm card: nothing with consequences leaves the page until a
 person sends it. The digital twins are where missions are flown today. Commands reach simulated
-vehicles, and not yet the field rover. The globe, on a screen or in a headset, is the operations
+vehicles, and not yet the field rover. On those twins the path from a sentence to a flown episode
+is dream, build, fly, learn, and back to build: the sentence is compiled to a typed plan, the plan
+runs as skills with fixed constants, the episode is scored, and a sampler may change those
+constants only when a statistical test says the system improved. That is the rehearsal loop for
+physical AI. The field is the outer loop. The globe, on a screen or in a headset, is the operations
 display. The Moon and planet viewers share the interface, and a twin can be built from the lunar
 elevation model, so the Earth system also serves as an analogue of a surface mission with a relay
 and a ground segment. It is an operations system in function and not yet in assurance:
@@ -200,7 +204,7 @@ two twins at once, and tests SPAR's generator on that domain (Section~\ref{sec:r
 \centering
 \begin{tikzpicture}[node distance=5mm and 4mm]
 \node[box, minimum width=78mm] (browser) {Browser: Earth, Moon and planet viewers, HUD, AI pilot, WebXR cockpit};
-\node[box, below=6mm of browser, minimum width=78mm] (edge) {Public front door (cloud VM): TLS, routing, VPN hub};
+\node[box, below=6mm of browser, minimum width=78mm] (edge) {Front door (external node): TLS, routing, VPN hub, two twins};
 \node[box, below left=7mm and -36mm of edge, minimum width=37mm, text width=35mm] (app)
   {\textbf{Application server}\\Django web app, PostGIS\\observations DB, tiles,\\vision services (GPU),\\Gazebo/PX4 twins};
 \node[box, below right=7mm and -36mm of edge, minimum width=37mm, text width=35mm] (gpu)
@@ -208,7 +212,7 @@ two twins at once, and tests SPAR's generator on that domain (Section~\ref{sec:r
 \node[box, below=7mm of app, minimum width=37mm, text width=35mm] (rover)
   {\textbf{Field rover}\\cameras, spectrometer,\\laser, GNSS; telemetry\\spool, keyframes};
 \node[box, below=7mm of gpu, minimum width=37mm, text width=35mm] (twins)
-  {\textbf{Digital twins}\\multirotor, rover, two\\boats, AUV; session\\twins from the globe};
+  {\textbf{Digital twins}\\multirotors (one with\\an arm), rovers, boat,\\AUV; session twins};
 \draw[arr, <->] (browser) -- node[lbl, right]{HTTPS} (edge);
 \draw[arr, <->] (edge.south) -- ++(0,-3mm) -| node[lbl, pos=0.25]{VPN, outbound-only} (app.north);
 \draw[arr, <->] (edge.south) -- ++(0,-3mm) -| (gpu.north);
@@ -217,24 +221,29 @@ two twins at once, and tests SPAR's generator on that domain (Section~\ref{sec:r
 \draw[arr, <->] (twins) -- node[lbl, right]{ROS 2 /\\Zenoh} (gpu);
 \draw[arr] (twins.north west) -- node[lbl, pos=0.55]{pose,\\frames} (app.south east);
 \end{tikzpicture}
-\caption{DeepGIS by role. The only public entry is a small cloud VM; lab machines open outbound
+\caption{DeepGIS by role. The only public entry is a small external node; lab machines open outbound
 VPN tunnels to it and accept no inbound connections. Network addresses are deliberately omitted.}
 \label{fig:arch}
 \end{figure}
 
 Fig.~\ref{fig:arch} shows the system by role. In mission terms the two lab servers are the ground
-segment, the cloud VM and the overlay are the link, and the rover and the twins are the assets.
-The constraints that shaped it are practical. The lab
-runs its own domain and accepts no inbound connections, so a small cloud VM terminates TLS, routes
-requests and is the hub of a hub-and-spoke WireGuard network; lab machines dial out to it. A
-round trip over that overlay is around 100--200\,ms and jittery, so nothing that needs a control
-loop runs across it: autonomy stays on the robot, and the network carries plans, poses, frames
-and batched data.
+segment, the external node and the overlay are the link, and the rover and the twins are the
+assets. The constraints that shaped it are practical. The lab
+runs its own domain and accepts no inbound connections, so a small external node terminates TLS,
+routes requests and is the hub of a hub-and-spoke WireGuard network; lab machines dial out to it.
+Until 1~December 2026 that node was a rented cloud VM; it is now an external node the lab runs
+itself (Section~\ref{sec:practice} gives the reason). Because only the node changed and it kept the
+hub's key, the lab machines changed nothing but the address they dial. A round trip over the
+overlay is now about 45\,ms (it was 100--200\,ms and jittery through the cloud region), still
+too slow and too variable for a control loop to cross: autonomy stays on the robot, and the
+network carries plans, poses, frames and batched data. The external node also runs two digital
+twins and serves their desktops itself; a placement table in its web server decides which
+machine serves each twin's desktop, so moving a twin between machines changes one line.
 
 The \emph{application server} runs the Django~5.2 web application (gunicorn in Docker, with the
 checkout bind-mounted), a PostGIS observations database for the world model and stored field
-readings, a vector/raster tile server, the vision services on a second GPU, and the Gazebo/PX4
-digital twins. The \emph{GPU server} keeps two open-weight language models resident, one per GPU
+readings, a vector/raster tile server, the vision services on a second GPU, and most of the
+Gazebo/PX4 digital twins. The \emph{GPU server} keeps two open-weight language models resident, one per GPU
 (a 26\,B mixture-of-experts Gemma model as the default and a 27\,B Qwen model with vision),
 behind two Model Context Protocol (MCP) servers: a read-only one that the web application uses, and
 a command-enabled one for robot commands. It also runs the ROS~2 language bridges and mission
@@ -723,14 +732,30 @@ neighbourhood, not a whole city.
 
 Robots report pose and camera keyframes to the globe through token-authenticated endpoints. The
 fleet includes Gazebo/PX4~\cite{meier2015,koenig2004} digital twins of a multirotor and a ground
-rover at a fault-scarp site whose terrain is a photogrammetry mesh of the real place, a catamaran
-surface vehicle on Tempe Town Lake, and a surface--underwater pair on Kiwanis Lake~\cite{coral2026},
-plus students' OpenUAV~\cite{anand2019openuav} simulations and the lab's field rover. The pilot can
+rover at a fault-scarp site whose terrain is a photogrammetry mesh of the real place, a
+surface--underwater pair on Kiwanis Lake~\cite{coral2026}, and the field rover's own twin at its
+home base; a multirotor with a three-joint arm whose physics run in
+MuJoCo~\cite{todorov2012mujoco} under PX4; students' OpenUAV~\cite{anand2019openuav}
+simulations; and the lab's field rover. A catamaran twin on Tempe Town Lake is stopped. The pilot can
 follow any of them through its own camera or from behind, describe what that camera sees, and,
 for superusers, propose commands to the twins' mission supervisors over ROS~2~\cite{macenski2022}.
 This is the telemetry and commanding side of the operations system. Every vehicle reports down.
 Commands go up only to the lab's twins, and the field rover receives nothing but advice on its
-spectrometer's exposure.
+spectrometer's exposure. On the Kiwanis pair the path from a sentence to a measured episode is
+dream, build, fly, learn, and back to build~\cite{coral2026}: the plan is checked before it flies,
+and a sampler may change skill constants only when a statistical test says the system improved.
+That closes the twin rehearsal loop for physical AI. The field remains the outer loop.
+
+\emph{What each robot accepts.} Each robot's registry entry declares its commands, and its
+mission supervisor refuses the rest. The field rover's twin, which runs on the external node,
+takes the drive, return-home and reset commands of the other ground twins; its world began as a
+flat plane at the rover's home base and was populated with 39 building boxes by the same
+OpenStreetMap step that \code{create\_twin} uses. The arm multirotor, also on the external node,
+accepts only one task and a reset. The task is the reach that ships with its whole-body
+model-predictive controller~\cite{ibraheem2026leaf}: climb 1\,m, move the gripper 10\,cm out and
+back, and land. Asked for anything else, the pilot says what this robot can do instead of
+planning. In one run from the pilot, the controller solved every step (median 10\,ms per solve),
+the drone climbed to 1.2\,m and landed, and a reset returned it to its spawn, disarmed.
 
 \emph{Goals for two vehicles.} A request such as ``drive the rover 5\,m east, then land the
 multirotor on it'', given to the multirotor and rover twins at the fault-scarp site, needs the
@@ -912,7 +937,7 @@ it.
 \label{sec:practice}
 
 DeepGIS is built and operated by a small lab, increasingly with AI coding agents working in
-parallel sessions on one live checkout. Four practices keep that safe.
+parallel sessions on one live checkout. Five practices keep that safe.
 \begin{enumerate}
 \item \emph{Deploy is copy, lint, version, reload.} Static scripts are syntax-checked before
 deployment, cache-busted by a version tag in both page templates, and the application server
@@ -921,19 +946,26 @@ reloads gracefully.
 records: the architecture document is dated, and later sections supersede earlier ones without
 deleting them.
 \item \emph{Public and private are separate.} The open-source repository holds no network
-addresses, topology or tokens; those live in a private infrastructure repository. Diffs are scanned
-for addresses before every commit, and secret-bearing files are never staged.
+addresses, topology or tokens; those live in a private infrastructure repository, together with
+each server's hand-made configuration (credentials blanked). Diffs are scanned for addresses before
+every commit, and secret-bearing files are never staged.
 \item \emph{Reconcile before committing.} Several sessions' uncommitted work can sit in one tree.
 Each session reads the others' diffs before committing them, the development analogue of
 associating a detection with an entity.
+\item \emph{Watch the bill, not only the load.} In November 2026 the cloud front door cost about
+\$640, 97\% of it data sent to the internet. Browser tabs left open on twin desktops each streamed
+a continuously redrawn simulator view, about 35\,Mbit/s whether anyone watched or not, from the lab
+through the cloud region and back to campus. Nothing alarmed on traffic or cost. The panel now
+pauses an idle desktop after 15 minutes and the front door refuses streams from older panels. The
+front door then moved to the external node, which removes the per-gigabyte charge but not the load.
 \end{enumerate}
 
 %======================================================================
 \section{Limitations and Future Work}
 \label{sec:limits}
 
-\emph{The learning loop is still open.} The Tempe experiments measure how often the detector
-finds the same object again, and what counting each image once does to existence
+\emph{Two learning loops, both still short of closed.} The Tempe experiments measure how often the
+detector finds the same object again, and what counting each image once does to existence
 beliefs~\cite{tempe2026}. That is agreement between runs of one detector, not a check that the
 label is right, and the feedback table was empty when those queries were made. No source's
 confusion table has been refit, and no model is retrained on stored labels; signed-in crater
@@ -942,7 +974,10 @@ unknown label and the geometry priors make that visible rather than solve it. Th
 Section~\ref{sec:sampler} closes one loop, for the virtual camera, and it is paid in the model's
 own entropy. The next steps are a small ground-truth set, enough corrections to start the refit,
 and a path for the rover's bulk recordings. Its keyframe readings already arrive and register on
-their own.
+their own. A second loop sits on the twins: dream, build, fly, learn. Its method is written for
+the Kiwanis surface--underwater pair~\cite{coral2026}, and it has not yet flown a learning episode.
+Closing that rehearsal loop is the twin side of physical AI; carrying the same gates to a field
+vehicle is the outer side.
 
 \emph{The ground link is new and small.} Rover readings register against the world model as they
 arrive, but most do not vote. A level beam mostly meets fences, hedges and walls, and a reading of
@@ -952,7 +987,8 @@ objects. The thresholds that decide whether a reading counts (the angle from the
 sky in the patch, how long a heading is kept after the rover stops, the label likelihoods) were
 set by judgment, not fitted, and the spectrometer's patch is taken at the image centre until the
 boresight is calibrated. The counts by view, and how few objects they reach, are in the companion
-report~\cite{tempe2026}.
+report~\cite{tempe2026}. The last stored reading is from 29~November, and the rover has not yet
+rejoined the overlay since the front door moved on 1~December.
 
 \emph{What a mission would still require.} Calling DeepGIS a mission operations system describes
 its functions, not its assurance. Commands reach the simulated twins and not the field rover.
@@ -965,8 +1001,10 @@ staff and no uptime guarantee. In November 2026 a segmentation backfill exhauste
 server's memory and stopped the observations database for about a quarter of an hour. Hours later
 the server stopped answering for several hours, for a reason not yet established, and after a
 reboot the site stayed down until its containers were given a restart policy. Perception jobs
-share a host with the store they write to. Separating them, and declaring how each service
-recovers, is work still to do.
+share a host with the store they write to. Since 1~December the public front door is a single
+external node with one uplink and no failover; it also runs two twins, and its uplink, not its
+processor, limits how many twin desktops can be watched at once. Separating perception from the
+store, a second path to the site, and declaring how each service recovers are work still to do.
 
 \emph{Known data issues.} The 16{,}749 April entities with projected coordinates need reprojection;
 the map adapter appears to clip roads to the capture frame; and the public map query service is too
@@ -995,9 +1033,9 @@ for field science. The language model plans and the server constrains it. The pe
 anything with consequences. Telemetry from the field arrives and registers on its own. The memory
 supersedes instead of erasing, and says when it does not know. The next phase is less about seeing
 more and more about knowing what the system knows: making its confidences mean something, closing
-the loop back to the robots, and carrying an approved command to a vehicle in the field. Those are
-also the steps between an analogue on Earth and an operations system that a base at the lunar
-south pole could use.
+the world-model loop that trains from stored labels, closing the twin loop of dream, build, fly and
+learn, and carrying an approved command to a vehicle in the field. Those are also the steps between
+an analogue on Earth and an operations system that a base at the lunar south pole could use.
 
 \section*{Acknowledgments}
 The author thanks the DREAMS Lab and Earth Innovation Hub members whose field data, simulations
@@ -1032,8 +1070,17 @@ doi: 10.1109/CASE49439.2021.9551638.
 
 \bibitem{coral2026}
 J.~Das, ``{CoRAL}: Language-specified joint missions of an autonomous surface vehicle and an
-autonomous underwater vehicle,'' preprint, 2026. [Online]. Available:
-\url{https://github.com/Earth-Innovation-Hub/coral}
+autonomous underwater vehicle,'' preprint, 2026, dream--build--fly--learn method for the Kiwanis
+twin. [Online]. Available: \url{https://github.com/Earth-Innovation-Hub/coral}
+
+\bibitem{todorov2012mujoco}
+E.~Todorov, T.~Erez, and Y.~Tassa, ``{MuJoCo}: A physics engine for model-based control,'' in
+\emph{Proc.\ IEEE/RSJ Int.\ Conf.\ Intell.\ Robots Syst.\ (IROS)}, 2012, pp.~5026--5033.
+
+\bibitem{ibraheem2026leaf}
+M.~Ibraheem, ``Aerial manipulation for leaf sample return: {F450} quadrotor and 3-{DoF} arm in
+{MuJoCo},'' software, 2026. [Online]. Available:
+\url{https://github.com/ibraheem-111/aerial-manipulation-leaf-sampling}
 
 \bibitem{norris2005sap}
 J.~S. Norris, M.~W. Powell, M.~A. Vona, P.~G. Backes, and J.~V. Wick, ``Mars Exploration Rover
