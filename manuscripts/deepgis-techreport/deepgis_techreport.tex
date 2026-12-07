@@ -35,7 +35,7 @@ with a Spatiotemporal World Model}
 \author{Jnaneshwar~Das%
 \thanks{J.~Das is with the Earth Innovation Hub and the DREAMS Lab, School of Earth and Space
 Exploration, Arizona State University, Tempe, AZ, USA (e-mail: jdas@earthinnovationhub.org).}%
-\thanks{Technical report, version of 2 December 2026. The world-model formalism in
+\thanks{Technical report, version of 7 December 2026. The world-model formalism in
 Section~\ref{sec:world} matches the deployed factor graph, including the registration of a rover
 reading to the entity under its laser. Measurements of that model on Tempe
 are in a companion report~\cite{tempe2026}. It describes the system deployed at
@@ -736,8 +736,13 @@ rover at a fault-scarp site whose terrain is a photogrammetry mesh of the real p
 surface--underwater pair on Kiwanis Lake~\cite{coral2026}, and the field rover's own twin at its
 home base; a multirotor with a three-joint arm whose physics run in
 MuJoCo~\cite{todorov2012mujoco} under PX4; students' OpenUAV~\cite{anand2019openuav}
-simulations; and the lab's field rover. A catamaran twin on Tempe Town Lake is stopped. The pilot can
-follow any of them through its own camera or from behind, describe what that camera sees, and,
+simulations; and the lab's field rover. A catamaran twin on Tempe Town Lake is stopped. Two lunar
+twins joined the lab's registry between 5 and 7~December: a spacecraft that docks with a spinning
+station in lunar orbit~\cite{moonfall2026}, and a rover that carries a hopper at a south-pole
+site~\cite{southpole2026}. They take sentences through the same registry and tools as the other
+twins, which a companion report describes from the robot's side~\cite{substrate2026}; they are not
+yet shown on the globe. The pilot can
+follow any of the others through its own camera or from behind, describe what that camera sees, and,
 for superusers, propose commands to the twins' mission supervisors over ROS~2~\cite{macenski2022}.
 This is the telemetry and commanding side of the operations system. Every vehicle reports down.
 Commands go up only to the lab's twins, and the field rover receives nothing but advice on its
@@ -890,8 +895,10 @@ No cost for energy, lighting or relay passes. The reward is the model's own entr
 \addlinespace
 Rehearsal before commitment &
 A simulation built from the terrain under the crosshair, and on the Moon from the lunar elevation
-model (Section~\ref{sec:robots}) &
-Lunar gravity, a lunar vehicle, and a verified flight \\
+model (Section~\ref{sec:robots}). Separately, a twin built by hand of one south-pole site has lunar
+gravity, a rover carrying a hopper, and a flown mission~\cite{southpole2026} &
+Lunar gravity and a lunar vehicle in the twin that is built from the crosshair. Navigation in the
+hand-built twin that uses its cameras, not the simulator's truth \\
 \addlinespace
 Hazards for landing and driving &
 Crater detection from orbital imagery with a catalogue check (found, missed and unmatched rims).
@@ -923,8 +930,19 @@ refit. Overlay placement off Earth uses the body's ellipsoid rather than Cesium'
 matter at the south pole in particular. The map tiles are equirectangular and pinch at the pole, so
 slope shows radial streaks and the imagery a seam at the latitudes of most interest. A polar
 projection is the first fix. There are no illumination, shadow or temperature layers, which near
-the pole decide where a vehicle can go and when. And the twin's vehicle is an Earth multirotor
-under Earth gravity.
+the pole decide where a vehicle can go and when. And the vehicle in a twin that
+\code{create\_twin} builds is an Earth multirotor under Earth gravity.
+
+A twin built by hand shows what the builder would have to produce~\cite{southpole2026}. Its
+terrain is the laser-altimeter model of a ridge between Shackleton and de~Gerlache craters, whose
+posts are 5\,m apart, with synthetic craters from 0.8 to 16\,m across and boulders added. A rover
+carries a hopper on a
+landing pad. Bodies fall at 1.62\,m/s$^2$, and both flight controllers estimate their state with
+no GNSS, magnetometer or barometer. On 7~December a sentence started a mission there: the hopper
+lifted off the rover, flew a ring around the same base model that the viewer shows while the rover
+drove to the base's apron, and landed back on the rover's pad. That is one run. The position both
+vehicles navigate by still comes from the simulator's truth; navigation by camera is in
+development.
 
 DeepGIS is not flight or mission software. What it offers a lunar programme is an analogue that
 runs every day: a rover with a camera, a laser and a spectrometer on a thin link, a ground segment
@@ -975,7 +993,10 @@ Section~\ref{sec:sampler} closes one loop, for the virtual camera, and it is pai
 own entropy. The next steps are a small ground-truth set, enough corrections to start the refit,
 and a path for the rover's bulk recordings. Its keyframe readings already arrive and register on
 their own. A second loop sits on the twins: dream, build, fly, learn. Its method is written for
-the Kiwanis surface--underwater pair~\cite{coral2026}, and it has not yet flown a learning episode.
+the Kiwanis surface--underwater pair~\cite{coral2026}, and its pilot episodes have been flown
+there. In nine of ten the underwater vehicle passed the hoop and latched under the boat while the
+boat drove its circle, and the sampler's first generations ran on the rendezvous and on the hoop.
+No challenger has passed the promotion test, so the loop has run but has not yet improved anything.
 Closing that rehearsal loop is the twin side of physical AI; carrying the same gates to a field
 vehicle is the outer side.
 
@@ -987,8 +1008,8 @@ objects. The thresholds that decide whether a reading counts (the angle from the
 sky in the patch, how long a heading is kept after the rover stops, the label likelihoods) were
 set by judgment, not fitted, and the spectrometer's patch is taken at the image centre until the
 boresight is calibrated. The counts by view, and how few objects they reach, are in the companion
-report~\cite{tempe2026}. The last stored reading is from 29~November, and the rover has not yet
-rejoined the overlay since the front door moved on 1~December.
+report~\cite{tempe2026}. The rover lost the overlay when the front door moved on 1~December; it
+rejoined on 2~December, and its readings resumed at once.
 
 \emph{What a mission would still require.} Calling DeepGIS a mission operations system describes
 its functions, not its assurance. Commands reach the simulated twins and not the field rover.
@@ -1071,7 +1092,8 @@ doi: 10.1109/CASE49439.2021.9551638.
 \bibitem{coral2026}
 J.~Das, ``{CoRAL}: Language-specified joint missions of an autonomous surface vehicle and an
 autonomous underwater vehicle,'' preprint, 2026, dream--build--fly--learn method for the Kiwanis
-twin. [Online]. Available: \url{https://github.com/Earth-Innovation-Hub/coral}
+twin. [Online]. Available:
+\url{https://github.com/Earth-Innovation-Hub/digital-twins/tree/main/papers/coral-preprint}
 
 \bibitem{todorov2012mujoco}
 E.~Todorov, T.~Erez, and Y.~Tassa, ``{MuJoCo}: A physics engine for model-based control,'' in
@@ -1230,6 +1252,21 @@ initiative planning using {PDDL},'' in \emph{Proc.\ IEEE Int.\ Conf.\ Tools Arti
 \bibitem{pddl2026}
 J.~Das, ``Experiment: {PDDL} planning for the Locutus robot team,'' DREAMS Lab, experiment
 report, Dec. 2026.
+
+\bibitem{substrate2026}
+J.~Das, ``{DREAMS}: A multi-agent physical {AI} substrate for missions across digital twin
+worlds,'' Earth Innovation Hub, Tech. Rep., Dec. 2026. [Online]. Available:
+\url{https://github.com/DREAMS-lab/deepgis/tree/master/manuscripts/dreams-substrate-techreport}
+
+\bibitem{moonfall2026}
+J.~Das, ``Moonfall-Dreams: A lunar-orbit digital twin for vision-guided axial docking with a
+spinning target,'' Earth Innovation Hub, Tech. Rep., Dec. 2026. [Online]. Available:
+\url{https://github.com/Earth-Innovation-Hub/digital-twins/tree/main/papers/moonfall-techreport}
+
+\bibitem{southpole2026}
+DREAMS Lab, ``Lunar south pole: A digital twin of a rover carrying a hopper on the
+Shackleton--de~Gerlache ridge,'' software and notes, Dec. 2026. [Online]. Available:
+\url{https://github.com/Earth-Innovation-Hub/digital-twins/tree/main/lunar_south_pole}
 
 \end{thebibliography}
 
