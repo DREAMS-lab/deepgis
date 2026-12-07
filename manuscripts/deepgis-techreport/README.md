@@ -14,8 +14,11 @@ signed-in superuser can rebuild it with
 (CSRF token required). The builder compiles in a container with shell escape and
 network disabled.
 
+The robot side of the same system is in the companion
+[substrate report](../dreams-substrate-techreport/).
+
 - `deepgis_techreport.tex` – source (bibliography inline, diagrams in TikZ)
-- `deepgis_techreport.pdf` – built copy (2 December 2026, 12 pages, built on the lab GPU host)
+- `deepgis_techreport.pdf` – built copy (7 December 2026, 12 pages)
 - `figures/` – figures specific to the report; the others come from `docs/images/`
 
 Build from this directory with two `pdflatex` passes. With Docker:

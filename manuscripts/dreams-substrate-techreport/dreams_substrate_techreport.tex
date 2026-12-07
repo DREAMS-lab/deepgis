@@ -1,0 +1,869 @@
+\documentclass[journal]{IEEEtran}
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{url}
+\usepackage{hyperref}
+\hypersetup{hidelinks}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds}
+\tikzset{
+  box/.style={draw, rounded corners=2pt, font=\footnotesize, align=center,
+              inner sep=3pt, minimum height=6.5mm, line width=0.6pt},
+  lbl/.style={font=\scriptsize, fill=white, inner sep=1.2pt, align=center},
+  arr/.style={->, >=Stealth, line width=0.6pt},
+  pstep/.style={draw, rounded corners=2pt, font=\scriptsize, align=center, inner sep=3pt,
+               text width=33mm, line width=0.6pt},
+}
+
+\graphicspath{{figures/}}
+
+\newcommand{\code}[1]{\texttt{#1}}
+
+\markboth{DREAMS Lab Technical Report, December 2026}%
+{Das: A Multi-Agent Physical AI Substrate for Missions Across Digital Twin Worlds}
+
+\begin{document}
+
+\title{DREAMS: A Multi-Agent Physical AI Substrate\\
+for Missions Across Digital Twin Worlds}
+
+\author{Jnaneshwar~Das%
+\thanks{J.~Das is with the Earth Innovation Hub and the DREAMS Lab, School of Earth and Space
+Exploration, Arizona State University, Tempe, AZ, USA (e-mail: jdas@earthinnovationhub.org).}%
+\thanks{Technical report, version of 7 December 2026. It describes the robot side of the system
+whose operations side is the DeepGIS report~\cite{deepgis2026}. Machines are named by role, as
+there, and network addresses are omitted. The state of each world is as observed on 5~December
+2026, except where a later date is given. Unless stated otherwise, the results are single runs in simulation, not rates, and nothing
+here has commanded a vehicle in the field.}}
+
+\maketitle
+
+\begin{abstract}
+The DREAMS Lab runs its robots' digital twins on a common substrate: one registry of robots, one
+set of typed commands, a language model and a mission supervisor per robot, and autonomy that
+stays on the vehicle's side of a slow network. A person or a software agent states a mission in
+plain language. A language model turns it into typed steps or, for several robots, into facts
+that must hold at the end. Code computes every waypoint, a supervisor checks every leg against
+the vehicle's live state, and an executor inside the simulation flies or drives it. This report
+describes that substrate and the worlds it serves on two machines. The application server runs
+a fault-scarp world with a multirotor and a ground rover, and a lake world with a surface
+vehicle that carries an underwater one. A smaller external node runs a second rover at the
+field rover's home base and a multirotor with an arm. Nine robots in seven worlds are
+registered, counting two lunar worlds added since; on 5~December, the day of the observations
+here, two worlds were running. The report sets out what each robot
+accepts, how a rover maps and explores under language command, and how one sentence is planned
+for two robots. It records what the twins have taught at no cost in hardware: a rover that
+rolled over a mound when its inertial data stopped arriving, a planner that read its own
+lidar's blind zone as a cliff, and a request whose second robot was dropped without notice.
+One extension is new: the planner now has a rover exploration action and knows when the
+multirotor is sitting on the rover, so that ``survey 50 by 50 metres and land on the rover
+while the rover explores for ten minutes'' becomes a four-step plan in which the landing waits
+for the rover to come home. That plan validates and repeats; it has not yet been flown.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Multi-robot systems, digital twins, physical AI, large language models, mission supervision,
+task planning, PDDL, autonomous exploration, field robotics
+\end{IEEEkeywords}
+
+%======================================================================
+\section{Introduction}
+\label{sec:intro}
+
+\IEEEPARstart{A}{} language model can now turn a sentence into a plausible plan for a robot.
+What it cannot be trusted with is the rest: the coordinates, the limits, the order in which
+two vehicles must act, and what to do when a sensor stops arriving. The DREAMS Lab's answer is
+a substrate that every robot shares. The model chooses among typed actions and states goals.
+Code does the geometry. A supervisor that owns the mission checks each leg against live
+telemetry. The vehicle's own software keeps it safe when the network or the model is slow.
+
+The substrate was built on digital twins, and the twins are where its missions run today.
+Each twin is a full stack: the PX4 flight controller~\cite{meier2015} in software, a physics
+simulator, the vehicle's sensors, and the same ROS~2~\cite{macenski2022} nodes a field vehicle
+would carry. A mission that fails in a twin costs a reset. Several of the failures reported
+here would have cost a vehicle.
+
+``Multi-agent'' has three senses in this report, and the substrate serves all of them. The
+robots are agents: nine are registered, of six types, and some missions need two of them
+coordinated. Each robot also has a language agent of its own, with that robot's telemetry and
+map in its prompt. And the clients are often agents too: the DeepGIS pilot~\cite{deepgis2026}
+and AI coding agents reach the robots through the same tools a person's panel uses, with the
+same checks.
+
+The companion report~\cite{deepgis2026} describes the operations side: the globe, the world
+model and the confirm card through which a person approves a command. This report describes
+what is on the other side of that card. Its contributions are:
+\begin{enumerate}
+\item a description of the substrate as deployed: registry, command surface, supervisors,
+transport and executors (Section~\ref{sec:substrate});
+\item an inventory of the digital twin worlds on the two machines that host them, with what
+each robot accepts and the state of each world on the day of writing
+(Sections~\ref{sec:worlds} and~\ref{sec:capabilities});
+\item the rover's language-commanded mapping and exploration, its measured accuracy, and the
+failures that shaped its safeguards (Section~\ref{sec:explore});
+\item what it took to run that rover stack on a machine with a fifth of the processor threads
+and no GPU for mapping (Section~\ref{sec:port});
+\item planning for two robots from one sentence, including an extension made for this report
+(Section~\ref{sec:multi}); and
+\item what the worlds cost to run and where a new one can be placed
+(Section~\ref{sec:capacity}).
+\end{enumerate}
+
+%======================================================================
+\section{Related Work}
+\label{sec:related}
+
+SayCan~\cite{ahn2022saycan} and Code as Policies~\cite{liang2023cap} ground language in robot
+skills. The substrate takes a narrower position: a schema of typed steps, with code as the
+gate, reached through the Model Context Protocol (MCP)~\cite{mcp2024}. For two robots it uses
+classical planning in the Planning Domain Definition Language
+(PDDL)~\cite{mcdermott1998pddl,fox2003pddl21}: the model states the goal, the ENHSP
+planner~\cite{scala2016enhsp} finds the actions, and VAL~\cite{howey2004val} checks them.
+SPAR~\cite{huang2026spar} has a language model write the domain itself; an experiment on this
+substrate's domain is reported elsewhere~\cite{deepgis2026,pddl2026}. The twins follow the
+lab's OpenUAV testbed~\cite{anand2019openuav} in giving each simulation its own container and
+desktop, and use Gazebo~\cite{koenig2004} and, for the arm, MuJoCo~\cite{todorov2012mujoco}.
+The rover's exploration combines standard parts: frontier selection~\cite{yamauchi1997},
+RRT*~\cite{karaman2011}, lidar odometry by KISS-ICP~\cite{vizzo2023kissicp} and incremental
+smoothing~\cite{kaess2012isam2}. Landing pads carry AprilTags~\cite{olson2011apriltag}.
+Topics cross machines over Zenoh~\cite{zenoh}. The surface and underwater pair is the subject
+of CoRAL~\cite{coral2026}.
+
+%======================================================================
+\section{The Substrate}
+\label{sec:substrate}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[node distance=5mm and 4mm]
+\node[box, minimum width=80mm] (clients)
+  {Clients: operator panel, DeepGIS pilot, MCP agents};
+\node[box, below=7mm of clients, minimum width=80mm] (mcp)
+  {\textbf{MCP server} (GPU server): registry of robots and worlds,\\
+   28 tools, goal planner for two robots};
+\node[box, below left=7mm and -39mm of mcp, minimum width=38mm, text width=36mm] (llm)
+  {\textbf{Language bridge}\\one per robot; telemetry\\and map summary in\\the prompt};
+\node[box, below right=7mm and -39mm of mcp, minimum width=38mm, text width=36mm] (sup)
+  {\textbf{Mission supervisor}\\one per robot; owns the\\mission, checks every leg,\\keeps the ledger};
+\node[box, below=9mm of llm, minimum width=38mm, text width=36mm] (comp)
+  {\textbf{Rover compute}\\lidar SLAM mapper,\\explorer and planner\\(beside the twin)};
+\node[box, below=9mm of sup, minimum width=38mm, text width=36mm] (twin)
+  {\textbf{Twin world}\\executor, PX4, simulator,\\sensors, tag detector};
+\draw[arr, <->] (clients) -- node[lbl, right]{MCP over HTTP,\\token} (mcp);
+\draw[arr, <->] (mcp.south) -- ++(0,-3.5mm) -| (sup.north);
+\draw[arr, <->] (llm) -- node[lbl]{chat} (sup);
+\draw[arr, <->] (sup) -- node[lbl, right]{commands, events\\(JSON over Zenoh)} (twin);
+\draw[arr, <->] (comp.south) -- ++(0,-4mm) -| node[lbl, pos=0.25]{scans and pose up, path leases down} (twin.south);
+\draw[arr, <->] (comp.north east) -- node[lbl, pos=0.45]{legs,\\status} (sup.south west);
+\end{tikzpicture}
+\caption{The substrate by role. Everything above the lower row runs on the GPU server. A twin
+world and its rover compute run together on the machine that hosts that world. Network
+addresses are deliberately omitted.}
+\label{fig:substrate}
+\end{figure}
+
+Fig.~\ref{fig:substrate} shows the parts. Three machines are involved, named by role as in
+the companion report. The \emph{GPU server} holds two open-weight language models, one per
+GPU (a 26\,B Gemma model as the default and a 27\,B Qwen model with vision), and every part
+that talks to a model. The \emph{application server} hosts most of the worlds. The
+\emph{external node}, the lab's public front door, hosts two more. The machines reach each
+other over an overlay network whose round trip is tens of milliseconds, which no control loop
+is allowed to cross.
+
+\emph{Registry.} One file lists every robot: its callsign and aliases, its type, the world it
+is in, a description that goes into its model's prompt, and whether it takes commands. On
+7~December 2026 it listed nine robots in seven worlds: two multirotors, one of them with an arm
+and a command set of its own; two ground rovers; two surface vessels; one underwater vehicle; a
+spacecraft that docks with a spinning station in lunar orbit~\cite{moonfall2026}; and a rover
+and a hopper at a lunar south-pole site, registered as a team under one
+callsign~\cite{southpole2026}. The two lunar entries were added after 5~December, when the
+registry held the other seven. Robots in the same world can be planned together; a
+request names a robot by callsign or alias, and the server resolves it.
+
+\emph{Command surface.} The MCP server exposes 28 tools. Some read: a robot's telemetry as one
+paragraph, the mission's phase, a rover's map as text, flight-controller health, flight logs,
+and the simulation's real-time factor. Others command: return home, land, fly to a point,
+survey a rectangle, orbit, point the camera, land on a tag, explore, navigate to a mapped
+object, reset the simulation, and \code{instruct}, which takes a sentence. A second, read-only
+server is the one the web application uses. Both need a token, and a robot whose registry
+entry does not allow commands is refused before anything is sent.
+
+\emph{Language bridge.} Each robot has a bridge that holds its conversation with a model. The
+prompt carries the robot's description, its latest telemetry summary and, for a rover with a
+map, a paragraph on what it has mapped. One bridge runs for each registered robot: seven on
+5~December and nine on 7~December.
+
+\emph{Mission supervisor.} The supervisor is the only node that talks to the model, and it
+owns the mission. Its rules are short. The model never emits coordinates or setpoints, never
+sees raw flight-controller messages, and is never acted on when stale: if the vehicle must
+return home while a question is in flight, the question is cancelled and the return is
+commanded directly. Every leg, from whatever source, passes one check against the vehicle's
+live state: a geofence around its start (300\,m for the multirotor and the boat, 150\,m for a
+rover, 30\,m for the arm multirotor), an altitude band, a battery floor (25\% for all but the
+arm multirotor), the flight
+controller's fault flags, and a position estimate that is fresh. A person's command to return,
+land or hold overrides the mission in any phase. Proposals, commands, legs and results are
+appended to a ledger. Five supervisors were running; the lake pair is commanded through one
+bridge of its own~\cite{coral2026}. The two lunar twins carry their supervisor inside the twin.
+It takes the same command message and reports the same status, but it reads a sentence against
+a registry of skills with fixed bounds and refuses what falls outside; it does not ask a model
+for steps.
+
+\emph{From a sentence to motion.} \code{instruct} has three outcomes. A sentence that is a
+known pattern, such as ``find and land on the rover'', is sent as that command. Any other
+sentence goes to the robot's model, which returns typed steps (take off, fly to, survey,
+orbit, hover, camera, return, land, land on a pad; explore or navigate for a rover); code
+compiles them to waypoints, every waypoint is checked, and the supervisor flies them in order.
+With the goal planner selected, the model instead states facts for every robot in the world
+(Section~\ref{sec:multi}). A dry run stops after planning and returns the plan.
+
+\emph{Transport.} Supervisors and twins are on different machines and different ROS~2
+distributions. Only small JSON topics cross between them, bridged by Zenoh~\cite{zenoh} under
+allow-lists; request--reply does not match across the bridge and is not used. The topic names
+are the same on both sides. Inside the twin an \emph{executor} turns a command into
+flight-controller setpoints and reports arrival or failure: one for multirotors, one for
+ground vehicles, one for boats.
+
+\emph{Size.} The supervisor, the MCP server and the goal planner are about 8{,}000 lines of
+Python, and the rover's mapper, explorer and planner about 4{,}200. The MCP package has 51
+tests and the rover's navigation code 56.
+
+%======================================================================
+\section{The Worlds}
+\label{sec:worlds}
+
+\begin{table*}[t]
+\centering
+\caption{Digital twin worlds served by the substrate, and their state on 5 December 2026.
+RTF is the real-time factor: simulated seconds per wall second, over a 30\,s window. The two
+lunar worlds were added afterwards; their rows give the date, and the rest of this report does
+not describe them.}
+\label{tab:worlds}
+\footnotesize
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{24mm}>{\raggedright\arraybackslash}p{20mm}>{\raggedright\arraybackslash}p{40mm}>{\raggedright\arraybackslash}p{42mm}>{\raggedright\arraybackslash}p{38mm}@{}}
+\toprule
+World & Machine & Vehicles & Scene & State \\
+\midrule
+Locutus (fault scarp) & application server &
+  \emph{kestrel}, a quadrotor with a gimbal camera; Earth-rover (callsign \emph{badger}), a
+  three-wheeled rover with lidar, stereo cameras and a landing pad &
+  photogrammetry mesh of a rocky fault scarp; a 10\,m pillar with a tagged pad on top &
+  running; RTF 0.79; both vehicles take commands \\
+Kiwanis Lake & application server &
+  \emph{otter\_k}, a catamaran surface vessel, carrying \emph{xudrone}, an underwater vehicle,
+  on a latch &
+  lake with 36 coral heads on the bed (mound, branch and plate forms, 0.30--0.75\,m) &
+  container up; simulator on hold, both vehicles down \\
+Tempe Town Lake & application server &
+  \emph{otter}, a catamaran surface vessel with a gimbal camera & lake surface &
+  stopped \\
+Home base & external node &
+  a second Earth-rover, alone &
+  flat ground at the field rover's parking place; 39 building boxes from OpenStreetMap, plus
+  trees, bushes, cars and containers &
+  running; RTF 0.44; takes commands \\
+Aerial manipulation & external node &
+  \emph{aerial}, a quadrotor with a three-joint arm & bench scene; physics in MuJoCo under
+  PX4 & paused \\
+Lunar orbit & application server &
+  \emph{moonfall}, a chaser spacecraft, and a spinning station, both under PX4 &
+  a 100\,km lunar orbit; relative-orbit forces from a simulator plugin &
+  added 5--6 December; docks on a sentence~\cite{moonfall2026} \\
+Lunar south pole & application server &
+  \emph{southpole}, an Earth-rover carrying a hopper on its pad &
+  laser-altimeter terrain of a ridge near Shackleton crater, with synthetic craters and
+  boulders, lunar gravity and a model base &
+  added 7 December; one mission flown on a sentence, navigating by the simulator's
+  truth~\cite{southpole2026} \\
+Session twins & application server &
+  a camera multirotor per session &
+  built on request from the globe: terrain, imagery and building footprints &
+  on demand~\cite{deepgis2026} \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+Table~\ref{tab:worlds} lists the worlds. Each is a container with its own simulator, flight
+controllers, ROS~2 domain and desktop, so a world can be stopped, reset or moved without
+touching another.
+
+\subsection{Worlds on the application server}
+
+\emph{Locutus} is the two-robot world and the one most missions use. Its ground is a
+photogrammetry mesh of a real fault scarp, the kind of site the lab surveys by
+drone~\cite{chen2023espl}, so slopes, mounds and the edge of the surveyed area are those of
+the site. The quadrotor, \emph{kestrel}, carries a camera
+on a gimbal that a tag detector points at the ground. The rover is the twin of the lab's field
+rover: the front wheel drives and steers, a mast carries a forward camera and a stereo pair,
+a 16-beam lidar spins at 10\,Hz, and the deck holds an AprilTag pad for the quadrotor. A 10\,m
+pillar near the quadrotor's home has a second pad. Fig.~\ref{fig:huds} (right) is the rover's
+own display in this world.
+
+\emph{Kiwanis Lake} holds the surface--underwater pair of CoRAL~\cite{coral2026}: a catamaran
+that carries an underwater vehicle on a latch, releases it, and takes it back. The lake bed
+has 36 coral heads placed from a ground-truth file, for the underwater vehicle to find. On
+the day of writing its container was up but its simulator was on hold, so neither vehicle
+could be commanded; it is listed for what it can do, not for anything run that day.
+\emph{Tempe Town Lake} has a single catamaran; its world was stopped.
+
+\subsection{Worlds on the external node}
+
+The external node is a much smaller machine (Section~\ref{sec:capacity}). It was given
+worlds for two reasons: to take load off the application server, and to rehearse placing a
+world on a machine that is only a peer on the overlay, which is what a rented GPU machine
+would be.
+
+The \emph{home-base} world holds a second Earth-rover, alone, where the field rover parks. It
+began as flat ground. The step that builds session twins from the globe then added 39
+building boxes from OpenStreetMap, the nearest 15\,m from the spawn, and the scene was filled
+out with trees, bushes, cars and containers. A prior map of the buildings is given
+to the rover, whose mapper reports each building as confirmed, missing or shifted.
+Fig.~\ref{fig:huds} (left) is this rover's display. Its position is not published to the
+public globe.
+
+The \emph{aerial manipulation} world is a quadrotor with a three-joint arm whose physics run
+in MuJoCo~\cite{todorov2012mujoco} under the same flight controller. It accepts one task, the
+reach that ships with its whole-body controller~\cite{ibraheem2026leaf}, and a reset. It was
+paused on the day of writing.
+
+\begin{figure*}[t]
+\centering
+\begin{minipage}[t]{0.49\textwidth}
+\centering
+\includegraphics[width=\linewidth]{hud-home-base-rover.jpg}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.49\textwidth}
+\centering
+\includegraphics[width=\linewidth]{hud-locutus-rover.jpg}
+\end{minipage}
+\caption{The rover's own display in two worlds, captured from the running twins on 5 December
+2026. Left: the home-base world on the external node. Boxes are buildings from the prior map
+that the lidar has confirmed; orange marks objects the rover has added to its map; the inset
+map shows building footprints, the area known so far and the planner's tree. Right: the
+Locutus world on the application server, a mesh of a real fault scarp with no structure for
+the lidar to align to; the inset shows the support triangle and the tip margin the planner
+keeps.}
+\label{fig:huds}
+\end{figure*}
+
+%======================================================================
+\section{What Each Robot Accepts}
+\label{sec:capabilities}
+
+\begin{table}[t]
+\centering
+\caption{Commands by kind of robot. Every robot also accepts return home, stop or land, hold,
+and a reset of its world.}
+\label{tab:commands}
+\footnotesize
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{20mm}>{\raggedright\arraybackslash}p{64mm}@{}}
+\toprule
+Robot & Commands \\
+\midrule
+Quadrotor (\emph{kestrel}) &
+  fly to a point and hover (taking off first); lawnmower survey of a rectangle; orbit a point
+  or the last tag seen; point the camera; search for a tagged pad and land on it; a sentence
+  of typed steps; a search mission in which the model picks the next viewpoint from offered
+  candidates \\
+Ground rover (both) &
+  drive to a point; ground survey; steered circle; explore for a time within a radius, then
+  drive home; drive to a mapped object or point on a planned path; a sentence of typed
+  steps \\
+Surface vessel &
+  go to a point; steered circle; release and take back the underwater vehicle (Kiwanis) \\
+Underwater vehicle &
+  helix; volume coverage, stoppable on a tag; approach a tag; hold under the vessel by its
+  deck tag; rendezvous and latch \\
+Arm quadrotor &
+  the reach task only \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:commands} summarises the commands. A robot's registry entry and its
+supervisor's configuration decide what it accepts, and its model is told the same, so a
+request outside the set is answered with what the robot can do instead of a plan.
+
+The same command means what the vehicle can do. A rover given an altitude ignores it; ``land''
+stops it and disarms; an orbit is a steered circle on the ground or the water. A survey is the
+same rectangle and lane spacing whether flown or driven.
+
+\emph{Landing on a pad.} The quadrotor's landing is a state machine in its executor. It
+circles at a search altitude until the tag detector's tracks agree, approaches, descends, and
+hands the last metre to the flight controller. A lost track returns it to the circle. For the
+pillar the circle is at 20\,m. For the rover's pad the search is lower and wider, a 14\,m
+circle at 12\,m, and it has landed on the pad of a parked rover. The pad must be within about
+18\,m of the quadrotor's home for the search to see it, and it must be standing still.
+
+\emph{A moving deck.} The lake pair does what the Locutus pair cannot. The underwater vehicle
+can hold station under the moving vessel by the tag on its deck, and can search for that tag,
+servo onto it and latch~\cite{coral2026}. Locutus has no equivalent for the quadrotor and the
+rover, which is why a landing there has to wait for the rover to stop
+(Section~\ref{sec:multi}). Two later twins add cases, neither yet carried over to Locutus. On
+5~December the underwater vehicle docked under the vessel while the vessel spun in place at
+10$^\circ$/s. At the lunar south pole the hopper returns to its rover's pad wherever the rover
+has parked~\cite{southpole2026}.
+
+%======================================================================
+\section{A Rover that Maps and Explores on Command}
+\label{sec:explore}
+
+``Explore for three minutes within 25 metres of home, then come back'' and ``drive to the car
+you mapped and stop next to it'' are both accepted by either rover. The work is divided so
+that no decision that needs a fresh map crosses the network.
+
+\emph{Mapper.} Beside each rover's twin a mapper turns lidar scans into a pose and a map.
+KISS-ICP~\cite{vizzo2023kissicp} gives scan-to-scan motion, with rotation taken from the gyro.
+Keyframes go into a pose graph with position priors from the satellite fix and a heading prior
+from its course, solved incrementally~\cite{kaess2012isam2}. Occupancy and elevation maps are
+published twice a second. A slower loop finds objects, compares buildings with the prior map,
+and lists frontiers: the edges between known ground and unknown.
+
+\emph{Explorer.} The explorer chooses a frontier~\cite{yamauchi1997} and plans a path to it
+with RRT*~\cite{karaman2011} for a vehicle that cannot turn in place. Each candidate edge is
+checked on the elevation map for the margin before the rover would tip, and for ground that
+was never seen where ground should have been, which it treats as a drop. It asks the
+supervisor for one leg at a time. The supervisor checks the leg like any other and commands
+it, or refuses it and says why.
+
+\emph{Leases.} A path that was safe on one map can be wrong on the next. The explorer
+therefore renews each leg with a lease four times a second, carrying the checked path at
+about 0.25\,m spacing. The executor inside the twin steers along that path, and stops within
+1.5\,s of the last lease. The explorer withholds the lease when its pose, its map or its
+inertial data go stale. This is the substrate's rule in small: the checker is next to the
+vehicle, and silence means stop.
+
+\begin{table}[t]
+\centering
+\caption{Language-commanded rover sessions, in order. Each row is one run.}
+\label{tab:sessions}
+\footnotesize
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{8mm}>{\raggedright\arraybackslash}p{11mm}>{\raggedright\arraybackslash}p{29mm}>{\raggedright\arraybackslash}p{25mm}@{}}
+\toprule
+Date & World & Condition & Result \\
+\midrule
+3 Dec & Locutus & explore 3 min within 25\,m; plans about 11\,s each &
+  home; 95\,m; 10{,}996\,m$^2$ \\
+3 Dec & Home base & the same request & home; 114\,m \\
+3 Dec & Locutus & ``drive to the car you mapped and stop next to it'' & arrived; 32\,m \\
+4 Dec & Locutus & on a homing leg, inertial data not reaching the mapper &
+  rolled over a 0.38\,m mound at 1.2\,m/s \\
+4 Dec & Locutus & before the drop-off check & drove off the edge of the mesh \\
+4 Dec & Locutus & drop-off and motion guards; still 10\,s plans & home; 66\,m in 270\,s \\
+4 Dec & Locutus & leases carry the path; map at 2\,Hz &
+  home; 50\,m in 141\,s; within 0.33\,m of the path \\
+4 Dec & Locutus & planner trees in parallel, about 2\,s per plan &
+  home; 130\,m; 11{,}400\,m$^2$ \\
+5 Dec & Locutus & four sessions, 5 or 10 min within 40\,m &
+  all home; 291, 242, 198 and 86\,m \\
+5 Dec & Home base & older stack, lidar blind radius corrected &
+  about 80\,m and 3{,}570\,m$^2$ in the first 99 simulated seconds \\
+5 Dec & Home base & Locutus stack ported (Section~\ref{sec:port}) &
+  one 8.4\,m leg within 0.10\,m of the path, then no progress; ended after 9\,m \\
+5 Dec & Home base & ported stack, after the fix of Section~\ref{sec:port} &
+  95\,m in 137 simulated seconds; no hold for a stale pose \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\emph{Results.} Table~\ref{tab:sessions} lists the sessions on record. Against the
+simulator's truth, the mapper's pose on the home-base rover had a median error of 0.06\,m and
+0.2$^\circ$ (90th percentile 0.15\,m and 0.9$^\circ$). On Locutus, open ground with nothing
+for the lidar to align to, it was 0.21\,m and 2.4$^\circ$ once the rover had driven for about
+25\,s. Before a set of fixes, chief among them giving the mapper's inertial input its own
+thread, the figures were 2.9\,m and 23$^\circ$, and what had looked like the rover drifting while told to hold was the map moving
+under it. In one scored run in the home-base world, six of the seven objects the rover reported
+matched a true object, with a median centre error of 1.0\,m. It found five of the nine true
+objects within 25\,m, and named the class of two of six correctly: the trees were right, and
+the rest were unknown or confused a car with a container. Planning a leg took 30 to 115\,s at first. A time limit
+brought it to about 11\,s, stopping soon after the first path to about 3\,s, and growing
+several trees in separate processes to about 2\,s.
+
+\emph{What the twin taught.} Two runs on 4~December ended badly, and both are why the guards
+above exist. In the first the rover rolled onto its side crossing a 0.38\,m mound at
+1.2\,m/s. After a simulation reset the bridge had stopped carrying inertial data to the
+mapper. The mapper went on levelling scans with the attitude from scan matching alone, and
+the elevation map became noisy: 0.44\,m of spread within a metre on ground that is planar to
+0.02\,m. It marked 63\% of truly safe cells as unsafe and showed the mounds too low. The planner
+kept away from flat ground and crossed a mound. Nothing checked that the inertial data was
+fresh. In the second the rover drove over the edge of the surveyed mesh, where there is no
+ground at all: unseen ground beyond an edge had not been treated as a hazard. The explorer
+now refuses to move on stale inertial data, pose or map; ground that should have been seen
+and was not is a drop unless ground resumes beyond it; and in Locutus a boundary computed
+from the collision mesh keeps waypoints 3.5\,m from its edge. That last guard uses the
+simulator's truth and would not exist at a field site.
+
+%======================================================================
+\section{Porting the Rover Stack to a Smaller Machine}
+\label{sec:port}
+
+On 5~December the Locutus rover's stack was installed on the home-base rover on the external
+node, which had been running an older copy. The software was identical after the port. The
+machine and the scene were not, and each difference surfaced as a rover that would not move.
+The findings are listed because each is a way that a stack tuned in one world fails in
+another.
+
+\begin{enumerate}
+\item \emph{A parameter that encoded a sensor's height.} The check for unseen ground skips a
+blind radius around the rover, 4.5\,m by default. This rover's lidar is 1.65\,m up and first
+sees ground about 6.0\,m out. A ring from 4.5 to 6\,m around every fresh start therefore read
+as a drop, and every leg was refused: sessions ended at 0\,m. A blind radius of 6.5\,m fixed
+it, and the next session drove about 80\,m.
+\item \emph{A frame that was true only at the origin.} The executor sends the explorer's
+north and east to the flight controller unchanged, and the flight controller's origin is where
+the rover spawned. Spawning the rover elsewhere to give it a clearer start shifted every
+waypoint by the same offset and wedged it. The spawn stays at the origin.
+\item \emph{Bridges that do not notice a restart.} When the simulation restarts, the bridges
+between the twin and its mapper keep routes to publishers that no longer exist; the mapper
+then sees no scans and the explorer reports no map. A watcher on the host now notices a new
+flight-controller process and reattaches the bridges in order. Its first version keyed on the
+process number, which is the same after a container restart, and missed exactly that case.
+\item \emph{A staleness limit sized for a GPU.} The explorer holds when the mapper's pose is
+older than 1.5\,s. With the mapper on processor threads shared with the simulator, poses
+arrived at about 2.6\,Hz with gaps to 1.3\,s, more while planning. Every leg was held. The
+limit was raised to 3\,s and the planner's trees cut from four to three.
+\item \emph{An acknowledgement with a long way to go.} The ported explorer waits for the
+executor to acknowledge a hold. On this rover a hold travels from the explorer to the
+supervisor on another machine and back to the executor, and most did not return within the
+8\,s allowed, which ended each session. The wait was turned off here. Leases, which go
+straight from the explorer to the executor, arrived on time: 147 in 40\,s, none more than
+0.09\,s old.
+\item \emph{A subscription that outlived its publisher.} With those changes legs reached the
+executor and the rover followed a checked path, 8.4\,m within 0.10\,m. It then stopped making
+progress about 7\,m from its start, and sessions ended after about 9\,m. The first version of
+this report left the cause open. It was found that evening, and it was the third item again in
+another place. After a restart the supervisor still held a subscription to the explorer's legs
+that delivered nothing, and the explorer could judge its pose stale while it was busy, because
+pose arrival was stamped in the same callback group as its other work. The supervisor now
+subscribes again when an exploration is under way and no leg has arrived for 12\,s, and the
+explorer stamps pose arrival in a group of its own. After a restart of the simulation the rover
+was moving about 35\,s after the command, where it had taken 141\,s, and it drove 95\,m in 137
+simulated seconds with no hold for a stale pose. That is one session.
+\end{enumerate}
+
+\noindent The first two failures are silent: the rover holds, correctly by its own rules, and
+says only that it cannot plan. Reading them took the planner's own diagnostics, which is an
+argument for the display in Fig.~\ref{fig:huds}.
+
+%======================================================================
+\section{One Sentence, Two Robots}
+\label{sec:multi}
+
+A request for two robots can be handled in three ways, and they differ in what they can
+promise.
+
+\emph{Steps for one robot.} The default path plans for the robot the request was sent to. Sent
+``kestrel, do a 50 by 50 metre survey and land on badger, while earth rover explores for ten
+minutes'', it planned the quadrotor's take-off, survey and landing, and nothing for the
+rover. It did not say so. The reply read as a complete plan, and a person who flew it would
+have had the quadrotor survey and then land on a rover that had never been told to move.
+
+\emph{A recognised pair.} One two-robot pattern is recognised before any model is asked: a
+rover traverse with a quadrotor orbit. The two commands are sent together and neither waits
+for the other.
+
+\emph{Goals for the world.} With the goal planner selected, the model states facts that must
+hold at the end, for every robot in the world, with places given as offsets. Code builds a
+PDDL problem from live telemetry and the world's file. ENHSP~\cite{scala2016enhsp} plans it
+against a hand-written domain that keeps a battery reserve and the pad-search radius.
+VAL~\cite{howey2004val} and a local replay check the plan. The sequence is then turned into a
+partial order: a step waits for an earlier one only if they use the same vehicle or one
+changes something the other reads, and everything else starts at once. Each step is sent to
+its robot's supervisor as the ordinary command, so every leg is still checked. In the
+experiment reported in~\cite{deepgis2026,pddl2026}, on 20 fixed requests repeated three times,
+goals written by the default model gave a correct plan in 60 of 60 trials, against 33 of 60
+when the same model wrote the plan directly; four requests flown once each on the twins met
+their goals by this path and one of four by the step path.
+
+\subsection{An exploring rover and a quadrotor that is aboard}
+
+On the sentence above the goal planner did no better at first, for two reasons that are
+typical of a domain written for an experiment. The survey named no place, and a goal about
+an unknown place was dropped, with a note. And the domain had no action for exploring, so
+the rover's part could not be stated at all. The plan that came back was one step: land on
+the rover.
+
+A third problem was in the world, not the sentence. The quadrotor was on the ground and
+disarmed at the rover's position, at the height of its pad: it was sitting on the rover. A
+rover told to explore would have driven off with it.
+
+Three changes were made for this report.
+\begin{itemize}
+\item The domain gained an exploration action. It needs a rover that is carrying nothing,
+and it ends with the rover back at its start, because that is what the explore command does.
+\item The problem builder treats a landed quadrotor within 2\,m of the rover as aboard. The
+rover then cannot move, and the quadrotor can leave only by a take-off that frees it. A goal
+that moves the rover and says nothing about the quadrotor is refused, with a request to say
+what the quadrotor should do.
+\item A survey, orbit or ground survey with no place is centred where the vehicle is, as the
+step path already did.
+\end{itemize}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[node distance=5mm and 5mm]
+\node[pstep] (s1) {1.\ quadrotor takes off\\from the rover, to 20\,m};
+\node[pstep, below left=7mm and -14mm of s1] (s2)
+  {2.\ quadrotor surveys\\50$\times$50\,m, 5\,m lanes};
+\node[pstep, below right=7mm and -14mm of s1] (s3)
+  {3.\ rover explores 10\,min,\\then drives back};
+\node[pstep, below=22mm of s1] (s4) {4.\ quadrotor finds the\\rover's pad and lands};
+\draw[arr] (s1) -- (s2);
+\draw[arr] (s1) -- (s3);
+\draw[arr] (s2) -- (s4);
+\draw[arr] (s3) -- (s4);
+\end{tikzpicture}
+\caption{The partial order planned for ``kestrel, do a 50 by 50 metre survey and land on
+badger, while earth rover explores for ten minutes'', from the live state in which the
+quadrotor was on the rover's pad. Steps 2 and 3 run at the same time. A dry run; not flown.}
+\label{fig:order}
+\end{figure}
+
+Fig.~\ref{fig:order} is the result. The rover cannot start until the quadrotor has left it,
+the survey and the exploration run together, and the landing waits for both, so the quadrotor
+never looks for a pad that is moving. Four dry runs gave the same four steps. The model wrote
+the goal in 5 to 11\,s. In the three runs that were timed the planner took 0.4\,s, and VAL
+accepted each plan. The survey is
+budgeted at 27.5\% of the battery and the search for the pad at 8\%, against a 25\% reserve.
+Nothing was flown: these are plans from live state, checked, not missions.
+
+Three things about this plan are worth stating before anyone flies it. The quadrotor will
+finish its survey well before the rover is home, and will hover until then. If the
+exploration ends in any way but success, the landing is skipped and the quadrotor is left
+holding where its survey ended, because the plan's runner starts steps and never stops a
+vehicle; a person sends it home. And the simulator has not been measured with both vehicles
+moving at once.
+
+%======================================================================
+\section{Capacity and Placement}
+\label{sec:capacity}
+
+\begin{table}[t]
+\centering
+\caption{The three machines on 5 December 2026, with Locutus and the home-base world
+running and the others not. A dash means not measured.}
+\label{tab:capacity}
+\footnotesize
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{20mm}>{\raggedright\arraybackslash}p{18mm}>{\raggedright\arraybackslash}p{18mm}>{\raggedright\arraybackslash}p{18mm}@{}}
+\toprule
+ & Application server & External node & GPU server \\
+\midrule
+Processor threads & 64 & 12 & -- \\
+Load average & 29 & 8 & 2.5 \\
+Memory, total / available & 110 / 89\,GB & 15 / 9\,GB & -- \\
+GPUs & two, 11\,GB each; 38\% and 0\% busy & one, used for rendering &
+  two, 24\,GB each; 18 and 22\,GB held by the models \\
+Worlds running & Locutus & home base & none \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:capacity} gives the machines as measured. A world's cost is dominated by
+things other than physics. The Locutus container used about 18 processor threads and 9\,GB:
+the simulator's server 4.7 threads and its window 4.1, tag detection 2.2, the ground-station
+program 2.1 and the rover's display 1.7. The rover's mapper and explorer, in containers of their own with a GPU
+for the planner's terrain table, used about 5 more. When it runs, the lake world has used
+about 13. On those figures the application server can carry Locutus, the lake world and a
+two-robot mission with about a third of its threads to spare, and memory is not a constraint.
+
+The simulator itself is the limit that load averages hide. Locutus ran at 0.79 of real time
+over a 30\,s window, with single readings up to 0.98. The home-base world ran at 0.44. Closing
+that world's window and display on an earlier day moved it only to 0.47: one thread of the
+simulator's server is close to saturated by the scene and its sensors, and more threads do
+not help.
+A mission's ``ten minutes'' is simulated time, and takes more than twice as long there.
+
+\emph{Placement.} A whole world is the unit that moves. The home-base world was made by
+committing the Locutus container to an image, 121\,GB on disk, and pulling it over the
+overlay in 56 minutes. Section~\ref{sec:port} is the rest of the cost: the image moved in an
+hour, and the assumptions inside it took far longer to find. A world placed on a rented GPU machine
+would meet the same list.
+
+%======================================================================
+\section{Limitations and Future Work}
+\label{sec:limits}
+
+\emph{Single runs, in simulation.} Every result here is one run on a twin. The exploration
+sessions of Table~\ref{tab:sessions} show what happened, not how often it happens. No command
+from this substrate has reached a vehicle in the field; the field rover reports and is
+advised, and no more~\cite{deepgis2026}.
+
+\emph{The two-robot mission has been planned, not flown.} The extension of
+Section~\ref{sec:multi} passes its tests and validates from live state. Its first flight will
+also be the first time the simulator carries a survey and an exploration together. The
+extension and the port of Section~\ref{sec:port} are live on the lab's machines but, as of
+7~December, not yet committed to their repositories.
+
+\emph{A plan can lose a clause without saying so.} The step path dropped a whole robot from a
+request and returned a plan that looked complete. The goal path at least reports what it
+dropped. Neither compares the plan with the sentence. A check that every vehicle and every
+verb in the request is accounted for, or the question asked when it is not, is the most
+useful single addition.
+
+\emph{No landing on a moving rover.} The lake pair can meet under way; the Locutus pair
+cannot. Until the quadrotor can track the rover's pad, two-robot plans in Locutus must stop
+the rover first, and the planner now enforces that.
+
+\emph{The runner does not stop anything.} A plan that fails part-way leaves each vehicle
+under its own supervisor, holding or hovering. A plan-level recovery, at least a return home
+for a quadrotor whose landing was skipped, is missing.
+
+\emph{The smaller machine.} The home-base rover has explored on the ported stack in one session
+since the fix of Section~\ref{sec:port}. Its world runs at less than half of real time, its mapper has no GPU, and the acknowledgement of
+a hold was turned off, not fixed. The supervisor that relays its legs is on another machine,
+which is the wrong side of the network for a hold.
+
+\emph{Worlds that were not running.} The lake world, the Tempe boat and the arm quadrotor were
+held, stopped or paused on 5~December, and this report describes them from their records. The
+two lunar worlds were added later and are described in their own
+documents~\cite{moonfall2026,southpole2026}. Guards built from the simulator's truth, such as the mesh boundary in Locutus, have
+no counterpart yet at a field site.
+
+%======================================================================
+\section{Conclusion}
+\label{sec:conclusion}
+
+The substrate gives nine simulated robots in seven worlds one registry, one set of commands
+and one rule: a language model may propose, code computes, a supervisor checks, and the
+vehicle's own side decides when to stop. The worlds on the two machines show what that buys.
+A rover maps a fault scarp and comes home on a sentence. A quadrotor finds a pad on that
+rover and lands. A planner orders the two, and now knows when one is riding on the other.
+They also show what it does not buy. A stack that drives in one world stood still in another
+for reasons no test had named, a request lost a robot between the sentence and the plan, and
+the rover's worst day came from a sensor that had quietly stopped arriving. Each of those was
+found in a twin, where it cost a reset. The next steps are to fly the two-robot mission, to
+make a plan account for its sentence, to commit the port, and to carry the same checks to the
+vehicle in the field.
+
+\section*{Acknowledgments}
+The author thanks the DREAMS Lab and Earth Innovation Hub members whose vehicles, simulations
+and code this substrate builds on, and the maintainers of PX4, Gazebo, MuJoCo, ROS~2 and Zenoh.
+
+\begin{thebibliography}{99}
+
+\bibitem{deepgis2026}
+J.~Das, ``{DeepGIS}: A geospatial mission operations system with a spatiotemporal world
+model,'' Earth Innovation Hub, Tech. Rep., Dec. 2026. [Online]. Available:
+\url{https://github.com/DREAMS-lab/deepgis}
+
+\bibitem{pddl2026}
+J.~Das, ``Experiment: {PDDL} planning for the Locutus robot team,'' DREAMS Lab, experiment
+report, Dec. 2026.
+
+\bibitem{coral2026}
+J.~Das, ``{CoRAL}: Language-specified joint missions of an autonomous surface vehicle and an
+autonomous underwater vehicle,'' preprint, 2026. [Online]. Available:
+\url{https://github.com/Earth-Innovation-Hub/digital-twins/tree/main/papers/coral-preprint}
+
+\bibitem{moonfall2026}
+J.~Das, ``Moonfall-Dreams: A lunar-orbit digital twin for vision-guided axial docking with a
+spinning target,'' Earth Innovation Hub, Tech. Rep., Dec. 2026. [Online]. Available:
+\url{https://github.com/Earth-Innovation-Hub/digital-twins/tree/main/papers/moonfall-techreport}
+
+\bibitem{southpole2026}
+DREAMS Lab, ``Lunar south pole: A digital twin of a rover carrying a hopper on the
+Shackleton--de~Gerlache ridge,'' software and notes, Dec. 2026. [Online]. Available:
+\url{https://github.com/Earth-Innovation-Hub/digital-twins/tree/main/lunar_south_pole}
+
+\bibitem{anand2019openuav}
+H.~Anand \emph{et~al.}, ``{OpenUAV} cloud testbed: A collaborative design studio for field
+robotics,'' in \emph{Proc.\ IEEE Int.\ Conf.\ Autom.\ Sci.\ Eng.\ (CASE)}, 2021,
+doi: 10.1109/CASE49439.2021.9551638.
+
+\bibitem{chen2023espl}
+Z.~Chen, C.~Scott, D.~Keating, A.~Clarke, J.~Das, and R.~Arrowsmith, ``Quantifying and analysing
+rock trait distributions of rocky fault scarps using deep learning,'' \emph{Earth Surf.\ Process.\
+Landforms}, vol.~48, no.~6, 2023, doi: 10.1002/esp.5545.
+
+\bibitem{ibraheem2026leaf}
+M.~Ibraheem, ``Aerial manipulation for leaf sample return: {F450} quadrotor and 3-{DoF} arm in
+{MuJoCo},'' software, 2026. [Online]. Available:
+\url{https://github.com/ibraheem-111/aerial-manipulation-leaf-sampling}
+
+\bibitem{meier2015}
+L.~Meier, D.~Honegger, and M.~Pollefeys, ``{PX4}: A node-based multithreaded open source robotics
+framework for deeply embedded platforms,'' in \emph{Proc.\ IEEE Int.\ Conf.\ Robot.\ Autom.\
+(ICRA)}, 2015, pp.~6235--6240.
+
+\bibitem{koenig2004}
+N.~Koenig and A.~Howard, ``Design and use paradigms for {Gazebo}, an open-source multi-robot
+simulator,'' in \emph{Proc.\ IEEE/RSJ Int.\ Conf.\ Intell.\ Robots Syst.\ (IROS)}, 2004,
+pp.~2149--2154.
+
+\bibitem{todorov2012mujoco}
+E.~Todorov, T.~Erez, and Y.~Tassa, ``{MuJoCo}: A physics engine for model-based control,'' in
+\emph{Proc.\ IEEE/RSJ Int.\ Conf.\ Intell.\ Robots Syst.\ (IROS)}, 2012, pp.~5026--5033.
+
+\bibitem{macenski2022}
+S.~Macenski, T.~Foote, B.~Gerkey, C.~Lalancette, and W.~Woodall, ``Robot {Operating System 2}:
+Design, architecture, and uses in the wild,'' \emph{Sci.\ Robot.}, vol.~7, no.~66, p.~eabm6074,
+2022.
+
+\bibitem{zenoh}
+Eclipse Foundation, ``Eclipse {Zenoh},'' software. [Online]. Available: \url{https://zenoh.io}
+
+\bibitem{mcp2024}
+Anthropic, ``Model Context Protocol specification,'' 2024. [Online]. Available:
+\url{https://modelcontextprotocol.io}
+
+\bibitem{ahn2022saycan}
+M.~Ahn \emph{et~al.}, ``Do as {I} can, not as {I} say: Grounding language in robotic
+affordances,'' in \emph{Proc.\ Conf.\ Robot Learn.\ (CoRL)}, 2022.
+
+\bibitem{liang2023cap}
+J.~Liang, W.~Huang, F.~Xia, P.~Xu, K.~Hausman, B.~Ichter, P.~Florence, and A.~Zeng, ``Code as
+policies: Language model programs for embodied control,'' in \emph{Proc.\ IEEE Int.\ Conf.\
+Robot.\ Autom.\ (ICRA)}, 2023, pp.~9493--9500.
+
+\bibitem{mcdermott1998pddl}
+D.~McDermott, M.~Ghallab, A.~Howe, C.~Knoblock, A.~Ram, M.~Veloso, D.~Weld, and D.~Wilkins,
+``{PDDL}---The Planning Domain Definition Language,'' Yale Center for Computational Vision and
+Control, Tech. Rep. CVC TR-98-003, 1998.
+
+\bibitem{fox2003pddl21}
+M.~Fox and D.~Long, ``{PDDL2.1}: An extension to {PDDL} for expressing temporal planning
+domains,'' \emph{J.\ Artif.\ Intell.\ Res.}, vol.~20, pp.~61--124, 2003.
+
+\bibitem{scala2016enhsp}
+E.~Scala, P.~Haslum, S.~Thi\'ebaux, and M.~Ram\'irez, ``Interval-based relaxation for general
+numeric planning,'' in \emph{Proc.\ Eur.\ Conf.\ Artif.\ Intell.\ (ECAI)}, 2016, pp.~655--663.
+
+\bibitem{howey2004val}
+R.~Howey, D.~Long, and M.~Fox, ``{VAL}: Automatic plan validation, continuous effects and mixed
+initiative planning using {PDDL},'' in \emph{Proc.\ IEEE Int.\ Conf.\ Tools Artif.\ Intell.\
+(ICTAI)}, 2004, pp.~294--301.
+
+\bibitem{huang2026spar}
+S.~Huang, Y.~Wu, G.~Shi, G.~S. Sukhatme, and V.~Kumar, ``{SPAR}: Scalable {LLM}-based {PDDL}
+domain generation for aerial robotics,'' in \emph{Proc.\ IEEE/RSJ Int.\ Conf.\ Intell.\ Robots
+Syst.\ (IROS)}, 2026, arXiv:2509.13691.
+
+\bibitem{yamauchi1997}
+B.~Yamauchi, ``A frontier-based approach for autonomous exploration,'' in \emph{Proc.\ IEEE Int.\
+Symp.\ Comput.\ Intell.\ Robot.\ Autom.\ (CIRA)}, 1997, pp.~146--151.
+
+\bibitem{karaman2011}
+S.~Karaman and E.~Frazzoli, ``Sampling-based algorithms for optimal motion planning,''
+\emph{Int.\ J.\ Robot.\ Res.}, vol.~30, no.~7, pp.~846--894, 2011.
+
+\bibitem{vizzo2023kissicp}
+I.~Vizzo, T.~Guadagnino, B.~Mersch, L.~Wiesmann, J.~Behley, and C.~Stachniss, ``{KISS-ICP}: In
+defense of point-to-point {ICP} -- simple, accurate, and robust registration if done the right
+way,'' \emph{IEEE Robot.\ Autom.\ Lett.}, vol.~8, no.~2, pp.~1029--1036, 2023.
+
+\bibitem{kaess2012isam2}
+M.~Kaess, H.~Johannsson, R.~Roberts, V.~Ila, J.~J. Leonard, and F.~Dellaert, ``{iSAM2}:
+Incremental smoothing and mapping using the {Bayes} tree,'' \emph{Int.\ J.\ Robot.\ Res.},
+vol.~31, no.~2, pp.~216--235, 2012.
+
+\bibitem{olson2011apriltag}
+E.~Olson, ``{AprilTag}: A robust and flexible visual fiducial system,'' in \emph{Proc.\ IEEE
+Int.\ Conf.\ Robot.\ Autom.\ (ICRA)}, 2011, pp.~3400--3407.
+
+\end{thebibliography}
+
+\end{document}

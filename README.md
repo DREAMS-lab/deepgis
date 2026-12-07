@@ -631,7 +631,7 @@ while `DEBUG=False`. After changing Python code or templates, run
 
 ## 🏗️ Architecture
 
-The design, the world model and their current results are written up as an IEEE-style technical report: [`manuscripts/deepgis-techreport/deepgis_techreport.pdf`](manuscripts/deepgis-techreport/deepgis_techreport.pdf) (source and build notes in the same folder).
+The design, the world model and their current results are written up as an IEEE-style technical report: [`manuscripts/deepgis-techreport/deepgis_techreport.pdf`](manuscripts/deepgis-techreport/deepgis_techreport.pdf) (source and build notes in the same folder). The robot side of the same system, the registry, commands and supervisors behind the digital twins, is in a companion report: [`manuscripts/dreams-substrate-techreport/dreams_substrate_techreport.pdf`](manuscripts/dreams-substrate-techreport/dreams_substrate_techreport.pdf).
 
 ### Deployment overview
 
