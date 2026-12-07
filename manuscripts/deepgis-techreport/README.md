@@ -1,7 +1,8 @@
 # DeepGIS technical report
 
 IEEE-style technical report on DeepGIS (`IEEEtran`, journal mode): the viewer, the AI pilot,
-viewport perception, the spatiotemporal world model, live vehicles and digital twins (including
+viewport perception, the spatiotemporal world model, the world sample that a robot asks for
+at its own position, live vehicles and digital twins (including
 PDDL planning for two twins and SPAR-generated domains, per-robot command sets, and the twin
 learning loop), and the WebXR cockpit. It presents DeepGIS as a geospatial mission operations system for field science
 and exploration, and `sec:lunar` sets out what carries over to lunar surface operations and what
@@ -18,7 +19,7 @@ The robot side of the same system is in the companion
 [substrate report](../dreams-substrate-techreport/).
 
 - `deepgis_techreport.tex` – source (bibliography inline, diagrams in TikZ)
-- `deepgis_techreport.pdf` – built copy (7 December 2026, 12 pages)
+- `deepgis_techreport.pdf` – built copy (7 December 2026, 13 pages)
 - `figures/` – figures specific to the report; the others come from `docs/images/`
 
 Build from this directory with two `pdflatex` passes. With Docker:

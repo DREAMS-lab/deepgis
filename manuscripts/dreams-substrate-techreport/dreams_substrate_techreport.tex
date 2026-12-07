@@ -56,7 +56,8 @@ field rover's home base and a multirotor with an arm. Nine robots in seven world
 registered, counting two lunar worlds added since; on 5~December, the day of the observations
 here, two worlds were running. The report sets out what each robot
 accepts, how a rover maps and explores under language command, and how one sentence is planned
-for two robots. It records what the twins have taught at no cost in hardware: a rover that
+for two robots. It also states the one contract that all nine robots answer, through four
+separate implementations, and the skill registries that four of the worlds now publish. It records what the twins have taught at no cost in hardware: a rover that
 rolled over a mound when its inertial data stopped arriving, a planner that read its own
 lidar's blind zone as a cliff, and a request whose second robot was dropped without notice.
 One extension is new: the planner now has a rover exploration action and knows when the
@@ -103,6 +104,8 @@ transport and executors (Section~\ref{sec:substrate});
 \item an inventory of the digital twin worlds on the two machines that host them, with what
 each robot accepts and the state of each world on the day of writing
 (Sections~\ref{sec:worlds} and~\ref{sec:capabilities});
+\item the contract that every robot's supervisor answers, the four programs that implement it,
+the skill registries, and what recurs from one world to the next (Section~\ref{sec:contract});
 \item the rover's language-commanded mapping and exploration, its measured accuracy, and the
 failures that shaped its safeguards (Section~\ref{sec:explore});
 \item what it took to run that rover stack on a machine with a fifth of the processor threads
@@ -211,7 +214,7 @@ appended to a ledger. Five supervisors were running; the lake pair is commanded 
 bridge of its own~\cite{coral2026}. The two lunar twins carry their supervisor inside the twin.
 It takes the same command message and reports the same status, but it reads a sentence against
 a registry of skills with fixed bounds and refuses what falls outside; it does not ask a model
-for steps.
+for steps (Section~\ref{sec:contract}).
 
 \emph{From a sentence to motion.} \code{instruct} has three outcomes. A sentence that is a
 known pattern, such as ``find and land on the rover'', is sent as that command. Any other
@@ -407,6 +410,153 @@ rover, which is why a landing there has to wait for the rover to stop
 5~December the underwater vehicle docked under the vessel while the vessel spun in place at
 10$^\circ$/s. At the lunar south pole the hopper returns to its rover's pad wherever the rover
 has parked~\cite{southpole2026}.
+
+\emph{What a rover is told about where it stands.} Since 5~December a small node, the
+\emph{world sensor}, runs beside each of the two Earth-rovers. It asks DeepGIS for its world
+sample~\cite{deepgis2026}: the weather, the ground elevation, the soil, the geology and the
+stored objects around the rover's position. It asks again when the rover has moved 5\,m, or
+after 60\,s, and publishes the reply once a second with the twin's own values beside it: the
+flight controller's altitude and the simulator's wind. A second topic carries the same reply as
+twelve numbers. The node commands nothing. Its first readings were also its first findings. The
+home-base world's ground is 36\,m below DeepGIS's elevation model. The Locutus world has no wind
+at all, so the sensor reports still air there beside the weather model's 4.4\,m/s. Two lessons were
+about the node itself. A sidecar container shares its twin's network but not its shared memory,
+and with the default transport it listed the twin's topics and received nothing until it was
+given a profile that uses the network only. And taking the newest flight-controller message
+once a second, in place of a callback on every message, cut its cost from 0.22 to 0.04 of a
+processor thread. The home-base rover's display draws the sample over its camera view: the wind
+as streaks on the ground, the stored objects as pins, and the soil and geology on the ground
+ahead. The topics are not yet in the allow-lists of Section~\ref{sec:substrate}, so no
+supervisor and no model receives them.
+
+%======================================================================
+\section{One Contract Across the Worlds}
+\label{sec:contract}
+
+The nine robots do not share one supervisor. They share a contract, and four programs written
+at different times implement it.
+
+\emph{The contract.} It is three topics under each callsign. One carries commands in: a JSON
+message with a type, an id and a source and, for a sentence, its text and a flag for a dry run.
+One carries status out, at least once a second: the mission's phase and the
+acknowledgement of the last command, with its id, whether it was accepted, a result, a
+message, and the plan when there is one. The results that a client waits on are the same
+everywhere: planning, dry run, needs clarification, rejected, in progress, and completed or
+arrived. How a mission that ended badly is named is not: failed, stopped and incomplete all
+occur.
+The third carries a paragraph on the vehicle's state, once a second, which is what a model's
+prompt and an agent's telemetry tool both read. Every implementation takes a sentence and the
+overrides return, land and hold, and each adds typed commands of its own. A client that can
+drive one robot can therefore drive all nine. The same tool sends the sentence, shows the plan
+from a dry run, and waits for the result.
+
+\begin{table*}[t]
+\centering
+\caption{The four implementations of the supervisor contract on 7 December 2026.}
+\label{tab:contract}
+\footnotesize
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{27mm}>{\raggedright\arraybackslash}p{36mm}>{\raggedright\arraybackslash}p{21mm}>{\raggedright\arraybackslash}p{42mm}>{\raggedright\arraybackslash}p{38mm}@{}}
+\toprule
+Implementation & Robots & Runs & A sentence becomes & What bounds the motion \\
+\midrule
+Mission supervisor (Section~\ref{sec:substrate}) &
+  \emph{kestrel}, both Earth-rovers, the Tempe catamaran and the arm quadrotor: five instances &
+  on the GPU server, beside the model &
+  typed steps written by the robot's model and compiled by code; a few known phrases are sent
+  as commands directly &
+  every leg is checked against live state: geofence, altitude band, battery, fault flags and
+  a fresh position \\
+\addlinespace
+Lake bridge~\cite{coral2026} &
+  \emph{otter\_k} and \emph{xudrone} &
+  on the GPU server &
+  a fixed phrase for the known tour; otherwise typed steps from the model in the lake's own
+  step schema, handed to the behaviour node in the twin &
+  the behaviours' own gates and aborts, inside the twin \\
+\addlinespace
+Lunar-orbit supervisor~\cite{moonfall2026} &
+  \emph{moonfall} &
+  inside the twin &
+  a skill and its numbers, matched by a parser against the twin's registry; no model &
+  each number has bounds, which are the envelope that has been flown; outside them the
+  sentence is refused \\
+\addlinespace
+South-pole supervisor~\cite{southpole2026} &
+  \emph{southpole}: a rover and a hopper under one callsign &
+  inside the twin &
+  as above &
+  as above \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+Table~\ref{tab:contract} sets the four side by side. They differ most in how a sentence becomes
+a plan, and the difference is a trade. Where a model writes the steps, anything in the step
+schema can be asked for, and a clause can be lost on the way (Section~\ref{sec:multi}). Where a
+parser matches the sentence against a registry, nothing can be invented and nothing is dropped
+without a refusal, but only what the registry lists can be said. The lunar twins can afford
+the second design because each has one mission, with three skills in its registry: the
+mission, abort and reset.
+
+\emph{Skill registries.} Four worlds describe their skills in a file of one shape. An entry
+names the vehicle, the step that the language layer uses for the skill, and each parameter
+with its default, its unit and, where they are set, its bounds. A mission is a second file: a
+sentence, a lane of steps for each vehicle, and the rules between the lanes. The lake's
+registry has 18 skills and two missions; Locutus has 16 skills, nine for the quadrotor, six for
+the rover and one for either; the lunar-orbit and south-pole twins have three each and one
+mission. The home-base world, the Tempe catamaran and the arm quadrotor have none. The
+operations agent has one read-only call that returns the registry of a robot's world, as the
+mission's lanes and the list of skills, or as one skill's parameters and bounds. Asked what a
+team can do, it answers from the file and not from its training.
+
+The four files do not carry the same weight. On the lake the behaviours read their constants
+from the registry when they start, a test compares its step names with the language layer's,
+and the intervals that a sampler may search are written in it~\cite{coral2026}. In the lunar
+twins the registry is the grammar: the supervisor parses every sentence against it. For
+Locutus it is so far a description. The supervisors there do not read it, and nothing checks
+that it agrees with them.
+
+\emph{What is not common.} The contract is a convention. The four programs share no code and
+no schema file, and no test sends one command to all four and compares the replies. The same
+word also means different things. Return, land and hold are three behaviours for a quadrotor.
+For a rover, land is a stop. In lunar orbit there is no home, and all three mean abort: the
+thrusters go quiet and the craft drift. Only the first implementation checks a leg against a
+geofence and a battery floor. And the first two sit on the GPU server, across the overlay from
+the vehicles they stop, while the lunar supervisors run inside their twins, on the right side
+of the network for a hold.
+
+\subsection{What recurs across the worlds}
+
+Read together, the reports on these worlds~\cite{deepgis2026,coral2026,moonfall2026,pddl2026}
+show four things that no single one states.
+
+\emph{Docking is posed in the frame of the target.} Four pairs meet: the quadrotor and the
+rover, the underwater vehicle and the vessel, the chaser and the station, and the hopper and
+its rover. The two that dock with a spinning target do it the same way. The chaser in lunar
+orbit guides in the station's rotating frame, where the port stands still and the spin enters
+only as a feed-forward~\cite{moonfall2026}. The underwater vehicle cannot hold a point, so it
+flies a circle about the nest at the vessel's turn rate, which holds it still in the vessel's
+frame, and then slides that circle under the nest~\cite{coral2026}. The Locutus pair is the
+one that still waits for its target to stop.
+
+\emph{A bound on the tracking error is fitted to flown logs.} Both spinning docks fit an
+invariant ellipsoid to the error between plan and vehicle with a semidefinite program. In
+orbit the bound is tight enough to set the latch gate~\cite{moonfall2026}. On the lake it is
+wider than the gate, and serves as a monitor that says when the plan and the hull have
+parted~\cite{coral2026}. No rover or quadrotor here has one.
+
+\emph{A plan is not compared with its sentence.} On Locutus the step path dropped a whole
+robot (Section~\ref{sec:multi}). On the lake a request for a circle came back as a lawnmower
+survey, and the full sentence came back as an answer too long to parse~\cite{coral2026}. In the
+planning experiment one model's goals each left out a fact in 9 of 60
+trials~\cite{deepgis2026,pddl2026}. The remedy is the same in each case, and none of the
+worlds has it yet: a check that every vehicle and every verb of the request is accounted for.
+
+\emph{The twins hold answers that nothing yet marks against.} The lake's coral heads are
+placed from a file that records the position and form of each. The home-base world has the
+building footprints that its rover's mapper confirms or finds missing. The south-pole terrain
+has synthetic craters of known size and place. Each is ground truth for a detector, or for
+the world model of the companion report, and none has yet been used to score either.
 
 %======================================================================
 \section{A Rover that Maps and Explores on Command}
@@ -704,6 +854,17 @@ dropped. Neither compares the plan with the sentence. A check that every vehicle
 verb in the request is accounted for, or the question asked when it is not, is the most
 useful single addition.
 
+\emph{One contract, four programs.} The contract of Section~\ref{sec:contract} is kept by
+convention. A shared schema and a test that every implementation passes are missing, and so
+is a registry for three of the worlds. The Locutus registry describes its supervisors but
+does not drive them.
+
+\emph{The world sensor is not yet an input.} It runs beside two rovers, and its topics reach
+no supervisor and no model. Its code is not yet committed. On 7~December, after two days, each
+sensor held about 300\,MB of memory against about 50 to 60\,MB at its start, which has not been
+explained. Both rover worlds' simulators were stopped when that was measured, and the sensors
+had stopped publishing, as they are meant to when the flight controller reports no position.
+
 \emph{No landing on a moving rover.} The lake pair can meet under way; the Locutus pair
 cannot. Until the quadrotor can track the rover's pad, two-robot plans in Locutus must stop
 the rover first, and the planner now enforces that.
@@ -731,13 +892,15 @@ The substrate gives nine simulated robots in seven worlds one registry, one set 
 and one rule: a language model may propose, code computes, a supervisor checks, and the
 vehicle's own side decides when to stop. The worlds on the two machines show what that buys.
 A rover maps a fault scarp and comes home on a sentence. A quadrotor finds a pad on that
-rover and lands. A planner orders the two, and now knows when one is riding on the other.
+rover and lands. A planner orders the two, and now knows when one is riding on the other. Four programs
+answer one command message, so a spacecraft and a lunar hopper were added in two days
+with a registry file each and a few lines in the server that drives them.
 They also show what it does not buy. A stack that drives in one world stood still in another
 for reasons no test had named, a request lost a robot between the sentence and the plan, and
 the rover's worst day came from a sensor that had quietly stopped arriving. Each of those was
 found in a twin, where it cost a reset. The next steps are to fly the two-robot mission, to
-make a plan account for its sentence, to commit the port, and to carry the same checks to the
-vehicle in the field.
+make a plan account for its sentence, to commit the port, to put the contract under a test
+that all four implementations pass, and to carry the same checks to the vehicle in the field.
 
 \section*{Acknowledgments}
 The author thanks the DREAMS Lab and Earth Innovation Hub members whose vehicles, simulations
