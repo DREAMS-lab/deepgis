@@ -59,7 +59,8 @@ A language model chooses from a fixed catalogue of typed actions. The server val
 every field. The page runs the plan on the same camera controls a person uses. Actions that
 command a robot, build a simulation or change stored beliefs are only proposals, and a person
 confirms them. This report describes the architecture and its main subsystems.
-The world-model queries are also exposed, read-only, as tools for external agents.
+The world-model queries are also exposed, read-only, as tools for external agents, and one
+request tells a robot what the system holds at the place where it stands.
 The central technical contribution is a spatiotemporal world model. Each capture of the globe
 is turned into a scene graph by fusing several detectors under one urban taxonomy, and stored
 as evidence in a bitemporal factor graph in PostGIS. Every world object carries a category variable
@@ -147,7 +148,7 @@ Section~\ref{sec:limits} lists what a mission would still require.
 This report describes the system as deployed in December 2026: the architecture
 (Section~\ref{sec:arch}), the viewer and its data layers (Section~\ref{sec:viewer}), the AI pilot
 (Section~\ref{sec:pilot}), viewport perception (Section~\ref{sec:perception}), the spatiotemporal
-world model (Section~\ref{sec:world}) and the pilot's questions over it
+world model (Section~\ref{sec:world}), the questions that people, agents and robots put to it
 (Section~\ref{sec:worldpilot}), live vehicles and digital twins (Section~\ref{sec:robots}), and the
 immersive cockpit (Section~\ref{sec:vr}). Section~\ref{sec:lunar} relates the system to lunar
 surface operations. Section~\ref{sec:practice} covers how the system is
@@ -726,6 +727,68 @@ which is what captures the map. City-scale counts, size distributions and the fu
 Tempe are in the companion report~\cite{tempe2026}, not here: one tool call covers a
 neighbourhood, not a whole city.
 
+\subsection{What the system holds where a robot stands}
+\label{sec:worldsample}
+
+The tools above answer an agent that asks about an area. A robot asks a narrower question: what
+is known about the place where it stands. Until December the answer was spread across the page.
+The browser fetched weather, soils and geology for the HUD, and nothing that a robot could call
+returned them. One request now does. \code{GET /api/v1/world-sample/} takes a latitude and a
+longitude and, optionally, an altitude, a radius and a list of fields. It returns the fields of
+Table~\ref{tab:sample} in one reply.
+
+\begin{table}[t]
+\caption{The world sample: what one request returns for a position. ``Asked at'' is the precision
+of the position that the source receives.}
+\label{tab:sample}
+\centering
+\footnotesize
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{14mm}>{\raggedright\arraybackslash}p{32mm}>{\raggedright\arraybackslash}p{18mm}>{\raggedright\arraybackslash}p{11mm}@{}}
+\toprule
+Field & Source & Asked at & Kept \\
+\midrule
+Temperature, wind & Open-Meteo, the weather model's current values & about 1\,km & 10\,min \\
+Elevation & surveys stored on the server; otherwise the public 30\,m SRTM model &
+  exact; about 100\,m for SRTM & 30 days \\
+Soil & USDA SSURGO; United States only & about 100\,m & 30 days \\
+Geology & Macrostrat, the most detailed map at the point & about 100\,m & 30 days \\
+Scene graph & the store of Section~\ref{sec:world}: objects within the radius, nearest first, and
+  the links among them & exact & not kept \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Three rules shape the reply. First, every field says whether it holds a value and where the value
+came from. Its status is one of four: a value, no data with a reason, an error, or not asked for.
+A place that nobody has looked at is thereby told apart from a place with nothing in it. Second,
+no third party receives the robot's position. Each outside source is asked about a rounded
+position, and the answer is kept under that rounded position, so a robot that asks every few
+metres costs the sources nothing new. A source that fails is not asked again for 60\,s. The
+outside sources are asked at the same time; a field still pending after 8\,s is returned as an
+error, and its answer, when it arrives, serves the next call. Third, the request needs no new
+secret. It accepts a signed-in user or a token the system already issues to vehicles and agents,
+and refuses anyone else.
+
+\emph{Elevation without a datum.} The stored surveys carry no vertical datum. Checked against
+SRTM on 5~December 2026 at the points tried, three airborne bare-earth models agreed within
+3\,m, and two drone surface models read 23 to 26\,m lower. Only the first three are returned as
+height above sea level. A value from a drone model is returned beside the SRTM value, with the
+difference between them, and a survey added later counts as unchecked until it is listed.
+
+\emph{First readings.} The first callers were two rover twins, through a node described in the
+companion report~\cite{substrate2026}. At the fault-scarp site the reply was 5.9\,$^\circ$C,
+wind of 4.4\,m/s from 350$^\circ$, a cobbly loamy sand on Quaternary rhyolitic pyroclastic
+deposits, and an elevation of 1401\,m, against 1401.7\,m for the twin's ground. Its scene graph
+was returned as no data, because no capture covers that site. At the field rover's home base 139
+stored objects lay within 30\,m. The twin's ground there is 36\,m below the elevation model, and
+where that number in the twin's world file came from has not been established. The first use
+of the sample was thus a check of a twin against the record. On a drive of 7\,m out and back
+the twin asked again three times, each after 5\,m of travel, and the surface under the rover
+changed from none to a road.
+
+The request has run on the application server since 5~December 2026, with 17 tests. On
+7~December its code was not yet merged into the repository.
+
 %======================================================================
 \section{Live Vehicles and Digital Twins}
 \label{sec:robots}
@@ -741,7 +804,10 @@ twins joined the lab's registry between 5 and 7~December: a spacecraft that dock
 station in lunar orbit~\cite{moonfall2026}, and a rover that carries a hopper at a south-pole
 site~\cite{southpole2026}. They take sentences through the same registry and tools as the other
 twins, which a companion report describes from the robot's side~\cite{substrate2026}; they are not
-yet shown on the globe. The pilot can
+yet shown on the globe. All nine robots take one command message and report one status,
+through four implementations of the supervisor, and four of the worlds publish their skills
+in a registry that an agent can read~\cite{substrate2026}. Two rover twins also ask what the
+system holds where they stand (Section~\ref{sec:worldsample}). The pilot can
 follow any of the others through its own camera or from behind, describe what that camera sees, and,
 for superusers, propose commands to the twins' mission supervisors over ROS~2~\cite{macenski2022}.
 This is the telemetry and commanding side of the operations system. Every vehicle reports down.
@@ -900,6 +966,12 @@ gravity, a rover carrying a hopper, and a flown mission~\cite{southpole2026} &
 Lunar gravity and a lunar vehicle in the twin that is built from the crosshair. Navigation in the
 hand-built twin that uses its cameras, not the simulator's truth \\
 \addlinespace
+What is known where a vehicle stands &
+One request returns weather, elevation, soil, geology and the stored objects around a robot's
+position, each with its source and whether it holds a value (Section~\ref{sec:worldsample}) &
+Every source is an Earth source. A lunar reply would need the elevation model, illumination
+and temperature, and craters and boulders as stored objects \\
+\addlinespace
 Hazards for landing and driving &
 Crater detection from orbital imagery with a catalogue check (found, missed and unmatched rims).
 The lab's earlier work mapped rock outlines from drone orthophotos of a fault scarp, with their
@@ -1010,6 +1082,13 @@ set by judgment, not fitted, and the spectrometer's patch is taken at the image 
 boresight is calibrated. The counts by view, and how few objects they reach, are in the companion
 report~\cite{tempe2026}. The rover lost the overlay when the front door moved on 1~December; it
 rejoined on 2~December, and its readings resumed at once.
+
+\emph{The world sample is new.} Its code is not yet merged, and its two callers are simulated
+rovers. Soil is answered only in the United States, and the stored surveys have no declared
+datum. The scene-graph field is empty wherever no capture has been made, which includes the
+fault-scarp site. The sample is not yet one of the agent tools of Section~\ref{sec:mcp}, the
+language models that plan for the robots do not yet receive it~\cite{substrate2026}, and it has
+no lunar sources.
 
 \emph{What a mission would still require.} Calling DeepGIS a mission operations system describes
 its functions, not its assurance. Commands reach the simulated twins and not the field rover.
