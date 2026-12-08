@@ -1,0 +1,1480 @@
+\documentclass[journal]{IEEEtran}
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{url}
+\usepackage{hyperref}
+\hypersetup{hidelinks}
+\usepackage{tikz}
+\graphicspath{{figures/}}
+
+\newcommand{\code}[1]{\texttt{#1}}
+
+\markboth{DeepGIS Technical Report, November 2026}%
+{Das: Experiments on the DeepGIS World Model of Tempe, Arizona}
+
+\begin{document}
+
+\title{Experiments on the DeepGIS World Model\\
+of Tempe, Arizona: Land Use, Detector\\
+Repeatability, Rover Field Readings,\\
+Maps for Adaptive Sampling, and a Fused Map}
+
+\author{Jnaneshwar~Das%
+\thanks{J.~Das is with the Earth Innovation Hub and the DREAMS Lab, School of Earth and Space
+Exploration, Arizona State University, Tempe, AZ, USA (e-mail: jdas@earthinnovationhub.org).}%
+\thanks{Technical report, version of 28 November 2026. Sections~\ref{sec:views}
+and~\ref{sec:firstrun} were added on that date, from a query of 28~November and a run of
+26~November. An AI coding agent issued the queries in
+one session at the author's request. Sections~\ref{sec:methods}--\ref{sec:loop} are read-only
+queries of the live store on 25~November, through the interfaces of Section~\ref{sec:methods},
+and every number in them comes from one such query. Section~\ref{sec:fused} records changes
+the same session then made to the store, and the map drawn from it on 26~November.
+Section~\ref{sec:leak} is a read-only replay of the store and a comparison with OpenStreetMap,
+also on 26~November.}}
+
+\maketitle
+
+\begin{abstract}
+The DeepGIS world model fuses scene graphs, each segmented from a top-down view of the globe, into
+persistent objects with a category belief and an existence belief. We queried it for Tempe,
+Arizona, through its read-only Model Context Protocol server and, where that interface did not
+reach, through read-only SQL. The store held 136 captures and 44{,}939 objects; 49 captures
+segmented with SAM~3 since 22~November carry the results here. Land use shows up as a count
+fingerprint: the university core has buildings, parking and no pools, and two residential areas have
+about three pools per ten houses. Because every capture views the same imagery, an object that the
+model reports as gone is a detector miss. Across 1{,}637 later looks at objects already in the
+model, the same object was found again in 46\%. The rate rises from 9.5\% for objects of 64--256
+pixels to 84\% above 16{,}000 pixels, while the model assumes 80\% for every object above 64
+pixels. Along an eleven-tile north--south transect, pools per ten houses rise from about one to
+about three. The rover's 3{,}139 field readings sit in one area of south Tempe; just over half
+of its 554 laser targets fall where the world model has no object, under the point-in-polygon
+match of Section~\ref{sec:rover}. Registered instead by the view the rover had,
+940 of the 1{,}991 targets stored by 28~November link to an object and 61 count as evidence, on
+eight objects. We then map coverage, zoom,
+category uncertainty and eight categories on a 100\,m grid. Captures cover 32\% of the grid, and
+5\% at 0.25\,m per pixel or finer. Detections per hectare fall as the inverse square of ground
+sample distance, so a capture returns about 180 objects at any zoom and object density is mostly
+a map of zoom. Counted as category information, captures at 0.15--0.25\,m return the most, 265
+bits each, and a repeat detection removes 48\% of an object's category entropy. From these maps
+and rates we define the arms and rewards of a bandit loop for the DeepGIS \code{WorldSampler}
+and for the rover, and score the next captures. A first loop was built the next day: over 30
+captures each, Thompson sampling returned 220 bits of new information per capture and uniform
+draws 90. The same
+session then changed the store. Detections repeated on one image had been counted as
+independent evidence; counting each image once dropped the objects with an existence belief
+above 0.99 from 715 to 8. The point assessment, evaluated on every 2\,m cell, is published as
+one map of the city. Finally, a replay of the 50 captures of one image, in which the true
+change is zero, separates the twin's changes by cause. Counting each image once stops repeat
+looks from inflating certainty, but 2{,}889 of the 7{,}111 objects first appeared on pixels an
+earlier capture had already resolved, and a published spectral leakage surrogate does not
+tell those steps from the rest. Against OpenStreetMap the model's roads are 361 pieces with
+26 loops, where the streets are 21 pieces with 227.
+\end{abstract}
+
+\begin{IEEEkeywords}
+World models, scene graphs, open-vocabulary segmentation, detector repeatability, active
+learning, multi-armed bandits, adaptive sampling, Gaussian processes, field robotics
+\end{IEEEkeywords}
+
+\section{Introduction}
+\label{sec:intro}
+DeepGIS~\cite{deepgis2026} keeps a spatiotemporal world model of the places its users look at. A
+\emph{capture} is one top-down frame of the globe. A scene-graph build segments it, here with
+SAM~3~\cite{carion2025sam3}, and fuses the detections~\cite{kernelcal} into nodes under one urban
+taxonomy. The store associates each node with a persistent \emph{entity}, which carries a
+probability for each category and a probability that it still exists.
+
+This report records one session of questions put to that store about Tempe, Arizona, on
+25~November 2026. It had four aims:
+\begin{enumerate}
+\item to see what the model says about the city: land use, object sizes, and where its beliefs
+are weak;
+\item to measure how repeatable the detector is, using the fact that every capture views the
+same imagery;
+\item to see what the field rover's stored readings add, and how they line up with the model;
+\item to map what the model has seen and how sure it is, as the input to a loop that chooses
+the next view by itself.
+\end{enumerate}
+The fourth aim looks ahead. DeepGIS has a sampler for the virtual camera, \code{WorldSampler},
+and a rover that takes its own readings. Neither yet chooses where to look from what the world
+model knows. Active learning~\cite{settles2009} and multi-armed
+bandits~\cite{auer2002finite} are the usual ways to make that choice, and both have been used
+to steer robotic sampling in the field~\cite{das2015}. Section~\ref{sec:maps} draws the maps
+such a loop needs, and Section~\ref{sec:loop} defines its arms and rewards and measures the
+rewards so far. The session also exercised the store's agent-facing interface, and
+Section~\ref{sec:interface} lists what that showed.
+
+Those four aims left the store as they found it. The session then changed it: a detection
+model that depends on an object's size in the frame, a channel for a person's corrections,
+a date on every image, one count per image rather than per capture, and a fused map of the
+city drawn from the result. Section~\ref{sec:fused} reports what those changes did to the
+numbers. Sections~\ref{sec:city}--\ref{sec:loop} describe the store before them.
+Section~\ref{sec:leak} then uses the store as a test of representation
+leakage~\cite{das2026planetary}: since the true change is zero, every change in the twin can be
+put down to its cause, and the road layer can be checked against a public street map.
+
+\section{Data and Methods}
+\label{sec:methods}
+
+\subsection{The store}
+Table~\ref{tab:store} gives the state of the store when it was queried. Captures fall into two
+periods. Those from April and May use an older taxonomy and draw mostly on OpenStreetMap and
+earlier detectors. The 49 captures from 22 to 26~November use the \code{urban\_v1} taxonomy; 48
+use SAM~3 alone and one adds two other detectors. All 49 lie in Tempe: a north--south line of
+tiles along longitude $-111.935^\circ$ from latitude $33.379^\circ$ to $33.412^\circ$, a cluster
+on the Arizona State University campus, and scattered views at other zooms. Except for the
+store totals and Section~\ref{sec:water}, the results use \code{urban\_v1} objects only.
+
+Every capture is a view from the viewer's virtual camera, pointing straight down. The author
+confirmed that the November captures all show the same basemap imagery. A capture's time is
+therefore when the view was taken, not when the imagery was acquired.
+
+\begin{table}[t]
+\caption{The store when queried (26 Nov 2026, 00:27 UTC)}
+\label{tab:store}
+\centering\footnotesize
+\begin{tabular}{@{}lr@{}}
+\toprule
+Captures, all / in a 50\,km square on Tempe & 136 / 129\\
+Captures under \code{urban\_v1}, all with SAM~3 & 49\\
+Entities, all taxonomies & 44{,}939\\
+\quad of which category unknown & 28{,}511\\
+Entities under \code{urban\_v1} & 8{,}309\\
+\quad of which category unknown & 2{,}402\\
+Associations: new entity / overlap / centroid & 44{,}939 / 7{,}787 / 184\\
+Factor rows: context / hit / perceptual & 121{,}396 / 52{,}910 / 52{,}910\\
+Factor rows: geometry / miss / contains & 34{,}632 / 21{,}296 / 5{,}263\\
+User feedback entries & 0\\
+Rover field readings (12--22 Nov) & 3{,}139\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Interfaces}
+The first pass used the store's Model Context Protocol~\cite{mcp2024} server, which offers nine
+read-only tools over a point and a search square: store totals, capture lists, one capture's
+graph, an area summary, entity search, one entity's evidence, changes between dates, an area
+histogram, and per-category statistics with a Gaussian-process map (\code{trait\_map}). The
+session made 19 calls.
+
+The server has no tool for field readings, and it does not expose which captures looked at an
+entity without finding it. For those questions we ran SQL scripts against the PostGIS
+database that holds both the scene store and the readings. Each session set
+\code{default\_transaction\_read\_only} and a statement timeout. Nothing was written to the
+store by either route. The maps of Section~\ref{sec:maps} come from one further read-only
+export: capture footprints, entity beliefs, and the history of each entity's belief.
+
+\subsection{Measuring repeatability}
+\label{sec:repdef}
+Since the imagery does not change, an entity seen in one capture is still in the picture in
+every later capture that covers it. We define:
+\begin{itemize}
+\item \emph{first sighting}: the earliest SAM~3 capture with a detection associated with the
+entity;
+\item \emph{look}: a later SAM~3 capture whose footprint covers the entity's bounding box and in
+which the entity spans at least 64 pixels, the size the store already treats as
+resolvable~\cite{deepgis2026};
+\item \emph{re-found}: the look has a detection that the store associated with the same entity;
+\item \emph{similar mask}: the look has any detection that contains a point inside the entity
+and whose area is within a factor of three of the entity's.
+\end{itemize}
+Pixel counts use the capture's nominal ground sample distance (GSD), the square root of
+footprint area over pixel count. There were 1{,}637 looks.
+
+\subsection{Transect tiles}
+The transect uses the eleven captures within $0.0008^\circ$ of longitude $-111.935^\circ$ whose
+GSD is 0.20--0.26\,m. Each covers about $430 \times 220$\,m (8.0--10.3\,ha). Counts are distinct
+entities by current category among those detected in that capture. Area shares are summed mask
+area over footprint area.
+
+\subsection{Field readings}
+The Earth Rover posts a keyframe with a spectrometer reading and a laser range. The server stores
+each as a field reading and adds two vision-model notes, the sun position, hourly weather and air
+quality, and the aircraft reported within 25 nautical miles. A reading has a laser \emph{target}
+point only when it has a compass heading and a valid range. The NIR/red index is
+$(\mathrm{NIR}-\mathrm{red})/(\mathrm{NIR}+\mathrm{red})$ from unclipped bands. We call a
+reading \emph{green} when the index exceeds $+0.14$, the level that the instrument's own notes
+give as the 95th percentile of its earlier drives.
+
+\section{What the Model Says about Tempe}
+\label{sec:city}
+
+\subsection{Land use as a count fingerprint}
+Table~\ref{tab:boxes} counts objects in three 800\,m squares. The campus core has buildings,
+parking lots and no pools. The two residential squares have houses, almost no buildings, and
+2.8 and 3.0 pools per ten houses. The solar and tree counts are not comparable as rates, because
+the three squares were captured at different resolutions.
+
+\begin{table}[t]
+\caption{Objects in three 800\,m squares (\code{urban\_v1})}
+\label{tab:boxes}
+\centering\footnotesize
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+ & Campus & College Ave & South \\
+Centre latitude & 33.4208 & 33.4000 & 33.3735\\
+Centre longitude & $-111.9305$ & $-111.9350$ & $-111.9330$\\
+\midrule
+Houses & 6 & 248 & 188\\
+Buildings & 89 & 2 & 4\\
+Pools & 0 & 69 & 56\\
+Solar panel objects & 85 & 30 & 0\\
+Trees & 170 & 71 & 85\\
+Vehicles & 201 & 144 & 92\\
+Parking lots & 17 & 4 & 1\\
+Unknown & 273 & 285 & 272\\
+All objects & 1{,}133 & 1{,}108 & 960\\
+Confidence $\ge 0.75$ & 13\% & 3\% & 7\%\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Object sizes and their spatial pattern}
+Table~\ref{tab:sizes} gives footprint areas in a 5\,km square. For three categories the
+\code{trait\_map} tool also fitted a Gaussian process~\cite{rasmussen2006} with a Mat\'ern 5/2
+kernel plus noise to $\log_{10}$ area. Its lengthscale says how far sizes stay alike, and the
+split between signal and noise variance says how much of the size variation follows location.
+
+\begin{table}[t]
+\caption{Object areas in a 5\,km square centred $33.400^\circ$, $-111.935^\circ$
+(existence probability $\ge 0.5$)}
+\label{tab:sizes}
+\centering\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+ & & Median & p10--p90 & Length- & Spatial\\
+Category & $n$ & (m$^2$) & (m$^2$) & scale (m) & share\\
+\midrule
+House & 840 & 293 & 119--495 & 135 & 40\%\\
+Pool & 184 & 61 & 41--89 & 126 & 29\%\\
+Tree & 613 & 90 & 17--297 & 202 & 37\%\\
+Vehicle & 962 & 17.4 & 10--27 & & \\
+Road & 750 & 302 & 30--2{,}533 & & \\
+Building & 203 & 1{,}473 & 247--7{,}984 & & \\
+Parking lot & 122 & 1{,}275 & 186--6{,}693 & & \\
+Other vegetation & 405 & 122 & 0.6--691 & & \\
+Solar panel & 146 & 30 & 1.2--587 & & \\
+Pavement & 579 & 0.74 & 0.16--6.5 & & \\
+Unknown & 1{,}787 & 59 & 2.0--486 & & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Pools vary least. Their fitted spatial component has a standard deviation of 0.085 in
+$\log_{10}$ area, a factor of 1.2, against 0.17 (a factor of 1.5) for houses and 0.30 (a factor
+of 2.0) for tree canopies. In every case most of the variance is object to object, not place
+to place. House size does change over a few blocks: in one 600\,m square west of downtown the
+median footprint is 144\,m$^2$ over 64 houses, and in another south of Apache Boulevard it is
+275\,m$^2$ over 44, with a tail to 1{,}569\,m$^2$ that is probably multi-unit buildings labelled
+as houses. The median vehicle, at 17.4\,m$^2$, is about twice the footprint of a car, so the
+masks probably include shadow or neighbouring cars.
+
+\subsection{Solar arrays}
+Eight solar objects on the campus, between latitudes $33.4197^\circ$ and $33.4215^\circ$, are
+110--910\,m$^2$ at confidence 0.94--0.99, each seen twice. The largest solar objects near the
+campus, 6{,}000--10{,}000\,m$^2$, were first seen in captures at 0.87--1.45\,m per pixel and
+sit near a tie with building (for example 0.50 against 0.44). They are probably whole roofs.
+
+\subsection{Water}
+\label{sec:water}
+The store has no water entity anywhere. In a 1.2\,km square on Tempe Town Lake, 136 of 263
+objects are unknown, and none has water as its best guess. The largest object there is a
+14\,ha region labelled other vegetation, centred near Hayden Butte. Pools are found reliably
+(Section~\ref{sec:repeat}), so the gap is specific to open water.
+
+\subsection{Confidence}
+In the 5\,km square around $33.405^\circ$, $-111.935^\circ$ the model holds 6{,}588 objects.
+Of these, 29\% are unknown and 6\% reach a confidence of 0.75. In the entities inspected, house
+against building stays near 0.5 against 0.4: one source cannot separate them, and the store has
+no user feedback to do it. Repeated views do sharpen a belief. One campus vehicle had two
+sightings with scores of 0.18 and 0.21 and a fused confidence of 0.90.
+
+\section{Detector Repeatability}
+\label{sec:repeat}
+
+\subsection{Reported change is perception noise}
+Asked for changes since 24~November in a 5\,km square, the store reported 2{,}406 objects
+first seen and 25 believed gone: nine vehicles, six roads, one solar panel and nine unknown.
+The imagery did not change. The first number is new coverage, and the second is detector
+misses. The vehicle above shows the cost. Over the ten hours to the next capture its existence
+probability decayed from 0.996 to 0.59 under the four-hour half-life for vehicles. That
+capture, at a different zoom, did not segment it, and the one miss took it to 0.23.
+
+\subsection{Re-find rate}
+The store's own counters give the scale of the problem. Of 8{,}309 \code{urban\_v1} entities,
+92\% have been seen exactly once. They hold 856 repeat sightings and 1{,}008 misses, a re-find
+rate of 46\%. The 1{,}637 looks of Section~\ref{sec:repdef}, counted independently, give the
+same 46\%. Leaving out unknown objects, which are almost never re-found, the rate is about
+54\%.
+
+Fig.~\ref{fig:refind} shows what the rate depends on. Object size in pixels matters most: from
+9.5\% at 64--256 pixels to 84\% above 16{,}000. The store's existence model assumes that a
+present object is detected with probability 0.8 once it spans 64
+pixels~\cite{deepgis2026}. The measured rate reaches 75\% only from about 4{,}000 pixels.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[x=1mm,y=0.28mm]
+\foreach \y in {0,25,50,75,100}{
+  \draw[black!20] (0,\y) -- (72,\y);
+  \node[left, font=\scriptsize] at (0,\y) {\y};}
+\draw (0,0) -- (72,0);
+\draw (0,0) -- (0,100);
+\draw[dashed] (0,80) -- (72,80);
+\node[font=\scriptsize, anchor=south west, inner sep=1.5pt] at (1,80) {model assumes 80};
+\foreach \v/\lab/\n [count=\i] in {9.5/{64--256}/242, 28.6/{256--1k}/440, 45.7/{1k--4k}/440,
+                                   75.0/{4k--16k}/344, 84.2/{$\ge$16k}/171}{
+  \fill[black!60] (\i*14-11,0) rectangle (\i*14-2,\v);
+  \node[above=1pt, font=\scriptsize, inner sep=1pt, fill=white] at (\i*14-6.5,\v) {\v};
+  \node[below, font=\scriptsize, align=center, inner sep=2pt] at (\i*14-6.5,0) {\lab\\$n{=}\n$};}
+\node[rotate=90, font=\scriptsize] at (-8,50) {re-found (\%)};
+\node[font=\scriptsize] at (36,-33) {(a) object area in the later capture (pixels)};
+\end{tikzpicture}
+
+\vspace{2mm}
+\begin{tikzpicture}[x=1mm,y=0.28mm]
+\foreach \y in {0,25,50,75,100}{
+  \draw[black!20] (0,\y) -- (72,\y);
+  \node[left, font=\scriptsize] at (0,\y) {\y};}
+\draw (0,0) -- (72,0);
+\draw (0,0) -- (0,100);
+\foreach \v/\la/\lb/\n [count=\i] in {68.1/{$>2\times$}/finer/354, 64.4/{1.25--2$\times$}/finer/323,
+                                      77.6/same/zoom/250, 27.6/{1.25--2$\times$}/coarser/196,
+                                      10.7/{$>2\times$}/coarser/514}{
+  \fill[black!60] (\i*14-11,0) rectangle (\i*14-2,\v);
+  \node[above=1pt, font=\scriptsize, inner sep=1pt, fill=white] at (\i*14-6.5,\v) {\v};
+  \node[below, font=\scriptsize, align=center, inner sep=2pt]
+       at (\i*14-6.5,0) {\la\\\lb\\$n{=}\n$};}
+\node[rotate=90, font=\scriptsize] at (-8,50) {re-found (\%)};
+\node[font=\scriptsize] at (36,-44) {(b) zoom of the later capture relative to the first sighting};
+\end{tikzpicture}
+\caption{Share of looks in which SAM~3 found the same object again; $n$ is the number of looks.
+(a) By the object's area in pixels at the later capture's resolution. The dashed line is the
+detection probability the existence model assumes. (b) By the later capture's metres per pixel
+relative to the first sighting's; ``same zoom'' is within a factor of 1.25.}
+\label{fig:refind}
+\end{figure}
+
+Zoom direction matters as well. At the same zoom 78\% of looks re-find the object, zooming in
+keeps about two thirds, and zooming out by more than a factor of two keeps 11\%. The two
+effects are not separated here: an object first seen at a finer zoom is, on average, a smaller
+object. By the later capture's GSD the rate is 64\% below 0.15\,m, 58\% at 0.15--0.25\,m, 50\%
+at 0.25--0.40\,m, 18\% at 0.40--0.70\,m and 29\% above. The best case in the data is 79 looks at
+the same zoom in the 0.25--0.40\,m band, where 97.5\% were re-found.
+
+Table~\ref{tab:cat} gives the rate by category. Pools, vehicles and parking lots are found
+again in more than 70\% of looks; trees, roads and solar panels in fewer than half.
+
+\begin{table}[t]
+\caption{Re-find rate by the entity's current category}
+\label{tab:cat}
+\centering\footnotesize
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Category & Looks & Re-found & Similar mask\\
+\midrule
+Pool & 58 & 79\% & 81\%\\
+Vehicle & 195 & 74\% & 75\%\\
+Parking lot & 25 & 72\% & 80\%\\
+Building & 169 & 62\% & 64\%\\
+Other vegetation & 151 & 60\% & 61\%\\
+House & 202 & 54\% & 55\%\\
+Tree & 204 & 45\% & 47\%\\
+Road & 279 & 43\% & 49\%\\
+Solar panel & 52 & 39\% & 42\%\\
+Pavement & 43 & 16\% & 16\%\\
+Unknown & 259 & 0.4\% & 7\%\\
+\midrule
+All & 1{,}637 & 46\% & 49\%\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The looser test moves the overall rate only from 46\% to 49\%. When an object is not re-found,
+there is usually no mask of similar size at that spot at all. The loss is in segmentation, not
+in the store's association of detections with entities.
+
+\section{College Avenue Transect}
+\label{sec:transect}
+Table~\ref{tab:transect} lists the eleven tiles from north to south, and
+Fig.~\ref{fig:pools} shows pools per ten houses. The four tiles north of $33.403^\circ$ have
+0.7--1.7; the four from $33.396^\circ$ to $33.402^\circ$ have 2.5--3.3; the southernmost has
+4.3. Tree masks cover 2--5\% of every tile with no trend, and each tile also holds 48--89
+unknown objects, so that share is a lower bound. Roofs cover 15--30\% of tile area and are
+densest from $33.394^\circ$ to $33.404^\circ$ (24--30\%). The tile at $33.4037^\circ$ stands out: 28
+houses, ten solar objects, and 16\% other vegetation against 1--6\% elsewhere. It probably
+contains an institutional site with a field.
+
+\begin{table*}[t]
+\caption{College Avenue transect, north to south: one SAM~3 capture per tile along longitude
+$-111.935^\circ$}
+\label{tab:transect}
+\centering\footnotesize
+\begin{tabular}{@{}lrrrrrrrrrrrrr@{}}
+\toprule
+Tile centre & GSD & Area & & & Solar & & & Parking & & Median house & Roof & Road and & Tree\\
+latitude & (m) & (ha) & Houses & Pools & panels & Trees & Vehicles & lots & Unknown & (m$^2$) &
+(\%) & parking (\%) & (\%)\\
+\midrule
+33.4119 & 0.236 & 10.3 & 62 & 7 & 0 & 13 & 26 & 1 & 70 & 271 & 16.0 & 14.5 & 3.5\\
+33.4077 & 0.236 & 10.3 & 70 & 5 & 2 & 26 & 56 & 3 & 63 & 248 & 20.6 & 25.0 & 5.2\\
+33.4057 & 0.236 & 10.3 & 60 & 10 & 1 & 21 & 70 & 6 & 89 & 311 & 20.9 & 36.1 & 3.2\\
+33.4037 & 0.231 & 9.9 & 28 & 2 & 10 & 21 & 26 & 3 & 73 & 380 & 27.4 & 19.4 & 3.6\\
+33.4017 & 0.227 & 9.5 & 66 & 22 & 4 & 18 & 27 & 1 & 82 & 383 & 29.5 & 26.1 & 2.9\\
+33.3998 & 0.227 & 9.5 & 51 & 17 & 4 & 18 & 57 & 2 & 48 & 301 & 23.7 & 23.9 & 3.3\\
+33.3978 & 0.227 & 9.5 & 83 & 23 & 5 & 20 & 42 & 0 & 85 & 296 & 25.6 & 19.1 & 2.8\\
+33.3959 & 0.227 & 9.5 & 85 & 21 & 12 & 20 & 38 & 0 & 83 & 317 & 28.6 & 13.7 & 2.6\\
+33.3939 & 0.227 & 9.5 & 53 & 10 & 0 & 24 & 43 & 5 & 57 & 316 & 27.9 & 18.0 & 3.8\\
+33.3919 & 0.227 & 9.5 & 46 & 13 & 1 & 15 & 55 & 13 & 63 & 257 & 21.2 & 44.1 & 2.3\\
+33.3793 & 0.207 & 8.0 & 30 & 13 & 2 & 30 & 60 & 11 & 89 & 301 & 14.5 & 36.8 & 4.8\\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[x=1mm,y=6mm]
+\foreach \y in {0,1,...,5}{
+  \draw[black!20] (0,\y) -- (74,\y);
+  \node[left, font=\scriptsize] at (0,\y) {\y};}
+\draw (0,0) -- (74,0);
+\draw (0,0) -- (0,5);
+\foreach \v/\lab [count=\i] in {1.1/33.4119, 0.7/33.4077, 1.7/33.4057, 0.7/33.4037, 3.3/33.4017,
+                                3.3/33.3998, 2.8/33.3978, 2.5/33.3959, 1.9/33.3939, 2.8/33.3919,
+                                4.3/33.3793}{
+  \fill[black!60] (\i*6.6-5.2,0) rectangle (\i*6.6-0.8,\v);
+  \node[above, font=\scriptsize, inner sep=1pt] at (\i*6.6-3,\v) {\v};
+  \node[rotate=90, anchor=east, font=\scriptsize, inner sep=2pt] at (\i*6.6-3,0) {\lab};}
+\node[rotate=90, font=\scriptsize] at (-7,2.5) {pools per 10 houses};
+\node[font=\scriptsize] at (37,-2.5) {tile centre latitude ($^\circ$N), north to south};
+\end{tikzpicture}
+\caption{Pools per ten houses in each transect tile. The tiles are not contiguous between
+$33.4119^\circ$ and $33.4077^\circ$ or between $33.3919^\circ$ and $33.3793^\circ$.}
+\label{fig:pools}
+\end{figure}
+
+\section{Rover Field Readings}
+\label{sec:rover}
+The store holds 3{,}139 readings from one rover between 12 and 22~November
+(Table~\ref{tab:days}). Of these, 2{,}206 have a position, 3{,}073 a spectrum, 3{,}022 a valid
+laser range, 2{,}827 vision-model notes and 554 a laser target. All positions lie in one
+residential area of south Tempe. On 12~November the rover covered an extent of about
+$720 \times 1{,}000$\,m; on the other days with a position it stayed within a 75\,m square.
+The median laser range is 12.7\,m (p10--p90: 4.5--15.8\,m).
+
+\begin{table}[t]
+\caption{Field readings by local day}
+\label{tab:days}
+\centering\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+ & & With & With & NIR/red & & Integ. & Any\\
+Day & Readings & position & index & median & Green & (ms) & clipping\\
+\midrule
+12 Nov & 755 & 727 & 570 & $+0.23$ & 62\% & 195 & 1.1\%\\
+13 Nov & 1{,}459 & 1{,}353 & 1{,}009 & $-0.06$ & 1\% & 385 & 1.2\%\\
+14 Nov & 7 & 0 & 7 & $-0.02$ & 0\% & 400 & 0\%\\
+15 Nov & 27 & 0 & 0 & & & & \\
+16 Nov & 207 & 0 & 144 & $+0.27$ & 70\% & 162 & 1.4\%\\
+17 Nov & 503 & 126 & 502 & $-0.15$ & 7\% & 259 & 18.9\%\\
+22 Nov & 181 & 0 & 181 & $+0.13$ & 34\% & 400 & 0\%\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Spectra}
+On the day the rover drove, 62\% of its spectra were green. Parked, the share was 1\% and 7\%
+on two days and 34\% and 70\% on two others, which probably reflects where the instrument
+pointed more than any change in the scene. The acquisition settings are labelled as coming
+from the server's language-model advice for 1{,}338 spectra (median integration 385\,ms, 8.1\%
+with some clipping), from its rules for 864, and from the default for 863. The rule-set
+spectra have a median peak of 1\% of full scale, which suggests most were taken in the dark:
+675 of the 1{,}918 readings with a sun position have the sun below the horizon.
+
+\subsection{What the camera saw}
+Keyword matching on the 2{,}827 image notes finds hedges or shrubs in 65\%, a paved surface in
+62\%, a wall or fence in 62\%, a roof or house in 57\%, trees in 29\% and grass in 20\%.
+Vehicles and pools round to 0\% and roads to 3\%. The rover's view is a yard at ground level.
+Pools and vehicles, the classes the aerial model re-finds best, almost never appear in it.
+
+\subsection{Laser targets against the world model}
+Table~\ref{tab:targets} matches each target point to the smallest live \code{urban\_v1} entity
+that contains it. That is a point-in-polygon test. It is not the registration the system uses
+now, which places a Gaussian about the ray and then asks whether the rover saw the entity's top,
+its side, or a face the overhead taxonomy does not name~\cite{deepgis2026}. Just over half of the
+targets fall where the model has no object.
+Of the 136 on an entity labelled road, 41\% read as green vegetation. That would be
+consistent with tree canopy over a street, or with the target landing a few metres from where
+it is recorded.
+
+\begin{table}[t]
+\caption{Laser targets by the entity that contains the point (point-in-polygon)}
+\label{tab:targets}
+\centering\footnotesize
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+World model & Targets & NIR/red median & Green\\
+\midrule
+No entity & 292 & $-0.20$ & 25\%\\
+Road & 136 & $-0.23$ & 41\%\\
+House & 110 & $-0.20$ & 18\%\\
+Unknown & 9 & $-0.22$ & 33\%\\
+Tree & 7 & & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Registration by view}
+\label{sec:views}
+On 28~November the store was asked again, after the registration of~\cite{deepgis2026} had been
+applied to it. It then held 5{,}116 readings from 12 to 27~November: 3{,}896 with a position,
+4{,}899 with a laser range and 1{,}991 with a laser target. Of the targets, 940 are linked to an
+object (Table~\ref{tab:views}). The other 1{,}051 matched no object, or were set aside before
+matching for a heading the rover had kept after it stopped or a range beyond 60\,m.
+
+\begin{table}[t]
+\caption{The 940 linked readings by the view the rover had, and by what the keyframe shows in
+the spectrometer's patch}
+\label{tab:views}
+\centering\footnotesize
+\begin{tabular}{@{}lrl@{\hspace{5mm}}lr@{}}
+\toprule
+View & Readings & Votes & Patch & Readings\\
+\midrule
+Side & 583 & yes & Several surfaces & 503\\
+Unknown & 209 & yes & Sky in it & 265\\
+None (sky) & 110 & no & One surface & 116\\
+Face & 34 & no & Not segmented & 56\\
+Top & 3 & yes & & \\
+Conflict & 1 & no & & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The rover sees the map's objects from the side. Of the linked readings, 583 are flanks and three
+are tops: the level beam ends on a hedge, a tree or a wall, and the overhead image shows the top
+of that thing or does not show it at all. The matched objects are trees in 604 readings, other
+vegetation in 216, roads in 73 and houses in 43. Only 116 patches hold one surface. After the
+gates on view, patch, sun and heading, 61 readings count as evidence. They reach eight objects,
+as 27 day-factors: 12 from the keyframe label, 9 from the spectrum and 6 from the height of the
+hit.
+
+Where the keyframe shows a hedge or a tree in the patch, in 244 readings, the matched object is a
+tree or other vegetation in 236 and a house in 8. The match is made from position alone, so this
+is a check on it, a weak one: 87\% of all linked readings land on vegetation, and on eight of the
+objects the label is itself one of the votes.
+
+The rover's greenness can be set against overhead NDVI only on the objects with readings that
+count. Six of the eight have an aerial NDVI, and the rank correlation is $+0.09$. Three have a
+Sentinel-2 value. Six objects show neither agreement nor its absence. An intermediate state of
+the store on 27~November, registered by view but before the keyframe labels set mixed patches
+aside, had 138 readings that counted and gave $+0.34$ over 19 objects, where the registration before it
+had given $-0.04$ over 24. With mixed patches set aside, 61 count, and the comparison has too few
+objects to stand on.
+
+\subsection{Sky and air traffic}
+The stored hourly weather spans 14.7--29.3\,$^\circ$C (median 22.1), relative humidity
+22--88\%, and cloud cover from 0 to 100\%. The US air quality index was 52--70 (median 58),
+with PM$_{10}$ up to 148\,$\mu$g/m$^3$ and aerosol optical depth 0.05--0.16. Of the readings,
+1{,}694 carry an aircraft list: 48{,}572 aircraft observations of 464 distinct aircraft, a
+median of 25 per reading. The closest was 0.22 nautical miles away, and 317 aircraft were
+reported on the ground at some point.
+
+\section{Maps for Adaptive Sampling}
+\label{sec:maps}
+The results so far are tables. A sampler that chooses where to look next needs the same
+quantities as functions of place. This section maps them on one grid, and
+Section~\ref{sec:loop} uses the maps to score candidate captures.
+
+The grid has $52 \times 71$ cells of 100\,m, 3{,}692 in all, over the bounding box of the 49
+\code{urban\_v1} captures. A capture \emph{covers} a cell when its footprint contains at least
+half of it. An entity belongs to the cell that holds a point inside its outline. Grey in every
+map means that no capture has covered the cell, which is not the same as a cell that was
+covered and holds nothing.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{map_coverage}
+\caption{Coverage by the 49 SAM~3 captures on a 100\,m grid. Axes are kilometres east and north
+of $33.3709^\circ$N, $111.9630^\circ$W. Grey cells are not covered. (a) Number of captures that
+cover at least half of the cell. (b) Finest ground sample distance among them. (c) Entities per
+hectare; white cells are covered and hold none. Panel (c) follows panel (b).}
+\label{fig:coverage}
+\end{figure*}
+
+\subsection{Coverage}
+Captures cover 1{,}167 cells, 32\% of the box (Fig.~\ref{fig:coverage}(a)). Of these, 839 have
+been looked at once, 244 twice, and 84 three times or more. The finest view is 0.70\,m per pixel
+or coarser in 671 of the covered cells (57\%) and 0.25\,m or finer in 178 (15\%), which is 5\%
+of the box (Fig.~\ref{fig:coverage}(b)). One capture of 0.4\,ha is smaller than half a cell and
+covers none.
+
+\subsection{Object density follows zoom}
+\label{sec:zoom}
+Fig.~\ref{fig:coverage}(c) maps entities per hectare, and it repeats panel (b). Cells whose
+finest view is below 0.15\,m hold 40 entities per hectare; the coarser bands hold 27, 11.5, 3.8
+and 1.0; and 446 covered cells hold none. Fig.~\ref{fig:yield}(a) shows why. Across the 49
+captures, detections per hectare fall as GSD to the power $-2.0$ ($R^2 = 0.90$ on logarithmic
+axes, with a scatter of a factor of 1.6). The image is close to 1.85 megapixels in 84\% of the
+captures, so footprint area grows as GSD squared, and the two cancel: the number of detections
+in a capture does not depend on zoom. Its median is 182 (interquartile range 120--248), and its correlation
+with log GSD is $-0.12$.
+
+The session did not find the cause, which could be a limit on masks per image or the way the
+prompts and the mask-size threshold scale. The consequence does not depend on it. The density
+of the world model at a place is set mostly by how closely the place has been viewed, and any
+map of counts has to be read against Fig.~\ref{fig:coverage}(b).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{yield_zoom}
+\caption{Yield of each capture against its ground sample distance. Each point is one capture,
+coloured by GSD band as in Fig.~\ref{fig:coverage}(b). (a) Detections per hectare, with the
+least-squares line. (b) Category information added by the capture
+(Section~\ref{sec:reward}); the bars are band means.}
+\label{fig:yield}
+\end{figure}
+
+\subsection{Uncertainty}
+We measure an entity's category uncertainty by the entropy of its belief over the 14
+categories, $H = -\sum_k p_k \log_2 p_k$, which runs from 0 to $\log_2 14 = 3.81$ bits. The
+mean over the 8{,}309 entities is 2.73 bits. Unknown entities average 3.36. Houses are the
+most settled at 1.83, followed by parking lots (2.18), buildings (2.23) and solar panels
+(2.33); trees are the least settled of the named categories at 2.88. Even for named
+categories the mean top probability is only 0.36--0.54.
+
+Fig.~\ref{fig:uncertainty}(a) and (b) map the unknown share and the mean entropy in the 415
+cells that hold at least three entities. More looks lower both. Cells looked at once average
+34\% unknown and 2.93 bits; twice, 30\% and 2.81; three times or more, 25\% and 2.50.
+Fig.~\ref{fig:uncertainty}(c) sums entropy per hectare, which is the amount a revisit could
+remove. It is concentrated: a tenth of the covered cells hold 56\% of the 22{,}673 bits in the
+store, and a quarter hold 88\%. By Section~\ref{sec:zoom} it is also highest where the view was
+finest, because that is where the model has objects to be unsure about.
+
+Existence uncertainty is not mapped. The existence probability lies between 0.87 and 0.94 for
+80\% of entities, and by the model's design it falls with the time since the last look, not
+with place.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{map_uncertainty}
+\caption{Category uncertainty on the grid of Fig.~\ref{fig:coverage}. (a) Share of a cell's
+entities whose category is unknown, and (b) mean category entropy per entity, both for the 415
+cells with at least three entities. (c) Summed category entropy per hectare in every covered
+cell; white cells hold no entity.}
+\label{fig:uncertainty}
+\end{figure*}
+
+\subsection{Categories}
+Fig.~\ref{fig:categories} maps eight categories. Houses and pools line the College Avenue
+transect and the residential clusters in the south. Buildings and solar panels sit on the
+campus in the north. Vehicles and trees appear where the view is fine. Roads, with a few
+buildings, are all that the wide western capture resolved. Unknown entities
+follow zoom. Once zoom is divided out, each panel is the reward surface for a goal about one
+category, such as finding more pools.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{map_categories}
+\caption{Entities per hectare by current category, on the grid of Fig.~\ref{fig:coverage}.
+White cells are covered and hold none of the category; grey cells are not covered. Each panel
+has its own colour scale, capped at its 98th percentile. The counts reflect zoom as well as
+land use.}
+\label{fig:categories}
+\end{figure*}
+
+\subsection{A trait and its uncertainty}
+A Gaussian process gives a map of its own uncertainty, and sampling methods built on it place
+the next measurement where that uncertainty is high~\cite{krause2008,srinivas2010}.
+Fig.~\ref{fig:gp} shows the fit of Table~\ref{tab:sizes} for house footprint on a $48 \times 48$
+grid. The posterior standard deviation of $\log_{10}$ area is 0.052 along the transect and
+equals the prior, 0.174, where there are no data. Over 88\% of the square it is within a tenth
+of the prior. The model knows house size only within about one lengthscale, 135\,m, of houses
+it has seen. The map does not know where houses exist, so it is as uncertain over the lake as
+over unmapped housing; it needs Fig.~\ref{fig:categories} beside it.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{map_gp_house}
+\caption{Gaussian-process map of house footprint area from \code{trait\_map} (840 houses,
+Mat\'ern 5/2 kernel, lengthscale 135\,m), on the axes of Fig.~\ref{fig:coverage}. (a) Posterior
+median. (b) Posterior standard deviation of $\log_{10}$ area; the prior value is 0.174.}
+\label{fig:gp}
+\end{figure}
+
+\subsection{The rover's path}
+\label{sec:roverpath}
+Fig.~\ref{fig:rover} lays the rover's drive of 12~November along one axis, the distance
+driven. It is deliberately not a geographic map: a track drawn to scale would locate the
+rover. Position wanders by several metres between readings while the rover is stopped, and
+summing every step would count that as driving. Distance is therefore added only when the
+rover is 30\,m from the last point counted, which gives about 3.8\,km; thresholds of 20 and
+40\,m give 4.3 and 3.6\,km.
+
+Of the 727 positioned readings that day, 592 fall at ten path positions that hold ten or more
+readings each, which are stops. The 189 laser targets are spread no more evenly. One stop
+holds 91 of them, and in its 100\,m segment 70\% of the targets are green. Of the 45 path
+positions with a target, 20 have exactly one. Of the 39 segments of 100\,m, 12 have no target and
+14 more have one or two. Of the 188 targets with an index, 39\% are green, against 62\% of all
+spectra that day. The other 365 targets in the store came from two parked positions, each
+aimed at one patch. Three stops therefore account for 456 of the rover's 554 laser targets.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{rover_strip}
+\caption{Rover laser targets on 12~November along about 3.8\,km of path. The horizontal axis is
+distance driven, not position on a map. (a) Each target at its laser range, coloured by the
+NIR/red index. (b) Keyframes and laser targets per 100\,m of path. (c) Posterior mean and
+standard deviation of the share of green targets in each segment under a uniform prior. Shaded
+segments have no target, and the dashed line is the overall share.}
+\label{fig:rover}
+\end{figure}
+
+\section{Toward an Adaptive Sampling Loop}
+\label{sec:loop}
+The end goal is a loop in which the system chooses its own next view. Active learning chooses
+the observation expected to teach the model the most~\cite{settles2009}. A multi-armed bandit
+balances that against trying options whose value is still poorly
+known~\cite{auer2002finite,thompson1933}. DeepGIS has two samplers that could run such a loop:
+the virtual camera, through \code{WorldSampler}, and the rover. This section defines arms and
+rewards from what the store already records, measures the rewards so far, and lists what is
+missing. It does not run a loop. Section~\ref{sec:firstrun} records the first run, made the next
+day.
+
+\subsection{Arms and reward for the virtual camera}
+\label{sec:reward}
+An arm is a cell and a zoom band, so there are $3{,}692 \times 5$. We take the reward of a
+capture to be the category information it added, in bits:
+\begin{equation}
+R = \sum_{i\,\in\,\text{new}} \bigl(\log_2 14 - H_i^{\text{first}}\bigr)
+  + \sum_{i\,\in\,\text{re-found}} \bigl(H_i^{\text{before}} - H_i^{\text{after}}\bigr).
+\label{eq:reward}
+\end{equation}
+The first sum treats an object not yet in the model as having a uniform belief. The store's
+belief history supplies every term. For 841 repeat detections it holds the belief before and
+after: a repeat detection removes 48\% of an entity's category entropy on average, 1.29 bits,
+and between 40\% and 55\% in every band. A miss changes the category belief by less than 0.01
+bits. Its effect is on existence, which $R$ leaves out.
+
+\begin{table}[t]
+\caption{Reward by zoom band over the 49 captures}
+\label{tab:arms}
+\centering\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+GSD band & Cap- & Detections & \multicolumn{2}{c}{Bits per capture} & First & UCB1 & New\\
+(m) & tures & per ha & mean & sd & $H$ & index & ground\\
+\midrule
+$<0.15$ & 12 & 50.3 & 167 & 61 & 2.82 & 1.24 & 145\\
+0.15--0.25 & 17 & 28.7 & 265 & 68 & 2.80 & 1.37 & 277\\
+0.25--0.40 & 9 & 9.0 & 119 & 57 & 3.11 & 1.24 & 128\\
+0.40--0.70 & 7 & 2.5 & 75 & 40 & 3.15 & 1.25 & 74\\
+$\ge 0.70$ & 4 & 0.76 & 92 & 66 & 3.32 & 1.63 & 75\\
+\bottomrule
+\end{tabular}
+
+\vspace{1mm}
+\parbox{\columnwidth}{\footnotesize First $H$: mean entropy of an entity at its first sighting,
+in bits. UCB1 index: mean reward over the largest single reward (383 bits) plus
+$\sqrt{2 \ln 49 / n}$. New ground: expected bits from one capture of ground never viewed
+(Section~\ref{sec:value}).}
+\end{table}
+
+Table~\ref{tab:arms} and Fig.~\ref{fig:yield}(b) give the reward by band. Captures at
+0.15--0.25\,m returned the most, 265 bits each, 3.5 times the worst band. Detections per
+capture are flat, but a first sighting is sharper at fine zoom: 2.8 bits of entropy below
+0.25\,m against 3.1--3.3 above. Finer than 0.15\,m a capture typically covers 3\,ha and found
+fewer objects, 161 against 256. Within a band the standard deviation is 26--72\% of the mean.
+For the ground sampled so far, the choice of zoom moves the reward more than the choice of
+place.
+
+The two standard rules disagree about the next pull, which shows what exploration means
+here. Thompson sampling~\cite{thompson1933} draws a mean for each band from its posterior and
+plays the largest; the 0.15--0.25\,m band wins more than 99.9\% of such draws.
+UCB1~\cite{auer2002finite} adds a bonus that shrinks with the number of pulls, and it ranks
+the band at 0.70\,m and coarser first, because only four captures have tried it.
+
+\subsection{Expected value of the next capture}
+\label{sec:value}
+To turn the maps into a score, we estimate the reward of one more capture centred on cell $c$
+in band $z$ as the sum of a revisit term and a discovery term:
+\begin{align}
+V_{\text{rev}}(c,z) &= \kappa \sum_{i \in F_z(c)} H_i \, r\!\left(A_i / g_z^2\right),
+\label{eq:vrev}\\
+V_{\text{new}}(c,z) &= \sum_{c' \in F_z(c)} a\,\max\bigl(0,\ \rho_z - \rho_{b(c')}\bigr)
+  \bigl(\log_2 14 - \bar{H}_z\bigr).
+\label{eq:vnew}
+\end{align}
+$F_z(c)$ is the square footprint of a 1.85-megapixel image at the band's median GSD $g_z$,
+with sides of 171, 309, 451, 666 and 1{,}423\,m. In the revisit term, $H_i$ and $A_i$ are the
+entropy and area of entity $i$, $r$ is the re-find rate of Fig.~\ref{fig:refind}(a) at the
+entity's size in pixels, taken as zero below 64 pixels, and $\kappa = 0.48$ is the share of
+entropy that a repeat detection removes. In the discovery term, $a$ is the cell area,
+$\rho_z$ is detections per hectare in band $z$, $b(c')$ is the finest band that has covered
+cell $c'$, with $\rho = 0$ where none has, and $\bar{H}_z$ is the first-sighting entropy. The
+rates are those of Table~\ref{tab:arms}.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{map_priority}
+\caption{Expected category information from one more capture centred on each cell, from
+\eqref{eq:vrev} and \eqref{eq:vnew}, at the zoom band that maximises each term. (a) From
+entities already in the model. (b) From objects not yet seen. (c) Twelve captures chosen
+greedily by the sum, numbered in order and drawn on the present coverage (white). Eleven are
+at 0.15--0.25\,m and one is at 0.70\,m or coarser.}
+\label{fig:priority}
+\end{figure*}
+
+Fig.~\ref{fig:priority} maps the two terms. On ground never viewed, a capture at 0.15--0.25\,m
+is expected to add 277 bits, and the other bands 74--145. A revisit is worth 121 bits at the
+median covered cell and up to 279, for a capture at 0.40--0.70\,m over the densest mapped
+ground. Discovery is the larger term in 93\% of all cells and in 79\% of the covered ones.
+Only 178 cells have been seen at 0.25\,m or finer, and tiling the rest of the box at that zoom
+would take about 368 captures.
+
+Panel (c) is a greedy plan: take the best arm, apply its expected effect to the entropies and
+the coverage, and repeat. Eleven of the twelve captures are at 0.15--0.25\,m on unviewed
+ground beside the densest mapped areas, where the footprint also takes in known, uncertain
+objects. The plan expects 3{,}525 bits, 294 per capture, against 173 per capture realised over
+the 49 so far. The discovery term has no spatial prior: all unviewed ground counts the same.
+A first pass at coarse zoom could supply one, if coarse counts turn out to predict fine ones.
+
+\subsection{Fitting the loop to WorldSampler}
+\code{WorldSampler} keeps a set of points, each a latitude, longitude and altitude with a
+weight. It draws points in proportion to weight, or returns the heaviest, and it updates
+weights by multiplication. Its \emph{reward} rule multiplies the weight of a point at distance
+$d$ from a place that returned reward $R$ by $1 + \eta R \exp(-d^2 / 2\sigma^2)$. Its
+\emph{exploration} rule raises points far from the last ten draws, and a \emph{custom} rule
+applies any function of the point. Its HTTP interface takes feedback as a position, an
+altitude, a zoom and a reward, and the annotation game already posts a reward from accepted
+and rejected corrections. Nothing connects it to the scene store. The pieces of this section
+would fit as follows.
+\begin{itemize}
+\item \emph{Arms}: points seeded over the box of Fig.~\ref{fig:coverage}, with altitude
+standing for the zoom band.
+\item \emph{Prior}: weights set to $V_{\text{rev}} + V_{\text{new}}$ through the custom rule,
+so that the first draws follow Fig.~\ref{fig:priority}.
+\item \emph{Reward}: after each scene-graph build, $R$ of \eqref{eq:reward} from the belief
+history, scaled to between 0 and 1 and posted at the capture centre with $\sigma$ about half
+the footprint side.
+\item \emph{Draw}: by weight, which randomises and so explores, or heaviest first, which is
+the greedy plan.
+\end{itemize}
+
+Three things are missing. Points carry no count of pulls and no sum of rewards, which UCB1 and
+Thompson sampling both need; each point's metadata field could hold them. The reward rule is a
+multiplicative-weights update, the family that Exp3 belongs to~\cite{auer2002nonstochastic},
+but it does not divide the reward by the probability of the draw, so points that are drawn
+often are also rewarded often. And the default length scales, 100\,km for reward and 50\,km
+for exploration, suit a search of the globe; a city needs a few hundred metres.
+
+\subsection{The rover as sampler and as oracle}
+For the rover, an arm is a stretch of path or a patch of ground, and
+Fig.~\ref{fig:rover}(c) is a bandit's state: a Beta posterior for the green share of each
+100\,m segment. To map the green share, the rover should go where the posterior is widest.
+That is the 12 segments with no target, where the standard deviation is still the prior 0.29,
+and the 14 with one or two, against 0.05 in the segment it sampled 93 times. To find
+vegetation it should draw from each posterior and go to the largest draw. Its sampling so far
+is the opposite of either: four fifths of its laser targets come from three stops.
+
+The rover can also serve the aerial model. In active learning the learner asks an oracle to
+label the case it is least sure of. A spectrum at a laser target is such a label for the
+entity under the target, because the NIR/red index separates canopy from roof and pavement,
+which the aerial detector confuses: 41\% of the targets on entities labelled road read green
+(Table~\ref{tab:targets}). The query list is the set of high-entropy entities within laser
+range of a path the rover can drive, and Fig.~\ref{fig:uncertainty}(c) is that list as a map.
+Three things stand in the way. Targets and entities must register to about a metre, where the
+errors are now a few metres. The reading needs a route into the store as feedback, of which
+the store has none. And this session did not exercise any way to send a target to the rover.
+
+\subsection{The loop as built, and its first run}
+\label{sec:firstrun}
+The loop was built on 26~November, in the scene store rather than in \code{WorldSampler}. The
+reward is stored on each capture at ingest, and an arm is a 100\,m cell and one of five zoom
+bands, scored by the expected new information of~\cite{deepgis2026}. Two policies took turns for
+30 captures each over the box of the earlier captures, with SAM~3 alone, in 28.6 minutes
+(Table~\ref{tab:firstrun}).
+
+\begin{table}[t]
+\caption{First run of the sampling loop, 30 captures per policy}
+\label{tab:firstrun}
+\centering\footnotesize
+\begin{tabular}{@{}lrr@{}}
+\toprule
+ & Thompson & Uniform\\
+\midrule
+Predicted new bits per capture & 238 & 84\\
+Realised (standard error) & 220 (15) & 90 (13)\\
+Correlation, predicted and realised & 0.51 & 0.75\\
+Mean absolute error (bits) & 61 & 34\\
+First sightings & 6{,}219 & 3{,}375\\
+\quad on new ground & 99.8\% & 57.5\%\\
+\quad newly resolvable & 0.1\% & 15.9\%\\
+\quad re-found on pixels already read & 0.1\% & 26.7\%\\
+Ground read: new / finer / again (ha) & 215 / 8 / 0 & 618 / 134 / 791\\
+Misses recorded & 0 & 3{,}435\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Thompson sampling returned 2.4 times the new information of uniform draws. It never left the
+0.2\,m band, where its prior yield was more than twice any other band's, so it explored places
+and not zooms. Almost all of its first sightings were on ground no capture had read. A quarter of
+the uniform policy's were objects re-found on pixels already read, and it recorded 3{,}435 misses.
+Over both policies the prediction held: the correlation is 0.78, and realised reward is
+$11.4 + 0.89$ times predicted. Thompson's second half fell to 200 bits per capture against 237
+predicted, because six captures on ground with few objects returned 38--108 bits, which the place
+factor did not foresee. A model of expected contents from Sentinel-2, lidar and OpenStreetMap,
+fitted on the 59 captures before the run and replayed over it, raised the correlation from 0.77
+to 0.85, and Thompson's own from 0.39 to 0.71. The store then held 119 \code{urban\_v1} captures
+and 18{,}199 live objects. This is one run with no repeat, and the reward is the model's own
+entropy.
+
+\section{One Count per Image, and a Fused Map}
+\label{sec:fused}
+The measurements above treat every capture as new evidence and leave the beliefs as the store
+held them. Two facts in those measurements say that rule is wrong, and both were already in
+the data. Every \code{urban\_v1} capture views one image, Bing aerial photography acquired
+between 1~March and 1~September 2023, so a second capture of an object is a second reading of
+the same pixels. And of the 7{,}111 live objects, 716 had been detected between two and six
+times. Repeat detections named the same category in 95\% of 1{,}148 pairs, against about 20\%
+if they were independent draws from the stored beliefs, and a detection's being found or
+missed on a repeat still correlated 0.37 once the size model below was taken out.
+
+\subsection{What was changed}
+Four changes were made to the store on 25--26~November, and the beliefs were recomputed.
+
+The miss probability now depends on the object's size in the frame. A logistic model on the
+logarithm of its pixel count, on whether the later view is coarser or finer than the first,
+and on its category, replaces the fixed value of 80\% above 64 pixels. On held-out looks its
+log loss is 0.45, against 0.94 for the fixed value. Detections under 64 image pixels are
+stored and marked as fragments, and they no longer count as evidence: 1{,}285 detections were
+marked.
+
+A person can confirm, relabel or reject an object, and the correction is dated by the image
+in view. Eight such corrections are in force. A rover reading can also enter, as one weak
+category factor per object, vehicle and day, with no coordinates attached: 473 readings are
+linked to 27 objects, which produced 30 factors. The public map below does not draw them.
+
+Each capture now records the image it showed. All 50 \code{urban\_v1} captures record the one
+Bing image, so every observation in that set is dated 1~June 2023, the middle of the
+acquisition window. The earlier imagery is undated and was left as it was.
+
+\subsection{One image, one message}
+\label{sec:looks}
+A \emph{look} is one acquisition by one sensor. The 50 captures are one look. At inference,
+one hidden variable per object and look stands for what that image shows. The detections of
+the look are readings of that variable, and the variable is summed out, so the image sends
+the object one message however many captures were made of it. The chance that the image shows
+an object which is absent is set at 0.05, and the chance that it hides an object which is
+present at 0.10. Neither can be fitted from a single image. The chance that two readings of
+one image disagree is 0.03, from the 95\% agreement above. Detections that name the same
+category are averaged into one reading; detections that disagree are mixed by how many back
+each. A person's correction does not pass through the hidden variable.
+
+From an even prior, one look can raise the existence belief to at most 0.95. One detection of
+an object now gives 0.89, where the old product gave 0.94. Table~\ref{tab:looks} is the stored
+\code{urban\_v1} beliefs before and after the recompute. The 110 labels that moved went almost
+all to unknown, and the belief keeps its best guess. Objects believed absent stayed at 17:
+pooling removes repeated confirmation, and it does not by itself remove an object.
+
+\begin{table}[t]
+\caption{Stored \code{urban\_v1} beliefs before and after counting each image once}
+\label{tab:looks}
+\centering
+\begin{tabular}{@{}lrr@{}}
+\toprule
+ & Before & After \\
+\midrule
+Existence above 0.99 & 715 & 8 \\
+Category score above 0.95 & 129 & 50 \\
+Labelled unknown & 1{,}869 & 2{,}000 \\
+Believed absent & 17 & 17 \\
+Existence, object seen once & 0.94 & 0.89 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{The assessment at a point}
+The same composition answers a different question: what is at a point, rather than what one
+object is. Each stored object covers the point by the share of a Gaussian of 2.5\,m, the
+uncertainty in where the image sits on the ground, that falls inside its outline, multiplied
+by its existence belief. Objects are laid on in order of increasing area, the way an aerial
+view shows them, and each takes what the ones above it have not:
+\begin{equation}
+s_i = r_i\, w_i\, P_i, \qquad r_1 = 1, \qquad r_{i+1} = r_i - s_i .
+\label{eq:fuse}
+\end{equation}
+Here $w_i$ is the share of the Gaussian inside the outline and $P_i$ the existence belief.
+The category distribution at the point is $\sum_i s_i$ times object $i$'s category belief,
+and $r$ at the end is the chance that no stored object accounts for the point. A point with
+nothing stored and a point that captures viewed and found empty both give $r = 1$; the
+captures that cover the point tell them apart. The beliefs are as last seen, so the answer
+dates from the image, 2023, and passing a date decays them to that date without writing
+anything.
+
+\subsection{The map}
+\label{sec:zonemap}
+The map is~\eqref{eq:fuse} at every cell of a grid. The grid is 2\,m cells in UTM zone 12N,
+2{,}753 by 3{,}699, framed on the ground the captures viewed plus 150\,m, which is the part of
+the city with anything stored. The outline weight is the same blurred footprint used for the
+point, computed as a raster rather than a draw. A cell takes the colour of its leading
+category. The colour is stronger where a stored object is likelier to account for the cell,
+and a cell below 0.05 is left as the photograph. Where the leading category holds under a
+quarter of that probability, the cell is drawn unknown. A public aerial photograph from the
+National Agriculture Imagery Program, flown on 15 and 17~September 2023, lies underneath. It
+is close in time to the Bing image and it is not the image the objects were found on, so the
+outlines can sit a short way off the roofs.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{fused_map}
+\caption{The fused map of Tempe as published. Each 2\,m cell is coloured by the category that
+\eqref{eq:fuse} puts first there. The dashed line is the city limit, the solid line the edge
+of the ground that captures have viewed, and grey wash the ground inside the frame that none
+has. The three insets map the label confidence, the number of captures, and the finest ground
+sample distance.}
+\label{fig:fused}
+\end{figure*}
+
+Fig.~\ref{fig:fused} is that page, and Table~\ref{tab:fused} is its legend. The page is served
+at \url{https://deepgis.org/world-model/zones/az/tempe}, with the same drawing as a PDF and a
+PNG and the numbers as JSON. It is redrawn when the objects, captures or corrections inside
+the city limit change, and a request for the page never draws it. The zone outline is the
+Census Bureau's incorporated place for Tempe, 104\,km$^2$.
+
+The captures have viewed 11.4\,km$^2$, 11\% of the city. Inside the frame, 1{,}142\,ha were
+viewed and objects account for 341\,ha of them; 801\,ha were viewed and hold nothing stored,
+and 2{,}932\,ha of the frame have not been viewed. The hectares in Table~\ref{tab:fused} sum
+the cell probabilities, so an object the model is half sure of contributes half its cells, and
+they are smaller than the outline areas of Section~\ref{sec:city}. The finest view is 0.046\,m
+per pixel and the coarsest 1.5\,m. Roads, buildings and unknown objects take the most ground.
+The 1{,}066 vehicles take half a hectare: they are small, and under a 2.5\,m placement error
+most of a vehicle's cell belongs to the road it stands on, which is the same composition the
+point query gives. Label confidence runs from 34\% for pools to 64\% for pavement. The 20\% on
+unknown cells is the leading category's share there, which is under 25\% by the rule that
+draws the cell grey.
+
+\begin{table}[t]
+\caption{The published map. Hectares sum the coloured cells; cells too faint to colour make
+up the rest of the 341\,ha}
+\label{tab:fused}
+\centering\footnotesize
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Category & Objects & Hectares & Confidence \\
+\midrule
+Road & 917 & 92.6 & 48\% \\
+Building & 273 & 78.4 & 39\% \\
+Other vegetation & 415 & 42.4 & 42\% \\
+Parking lot & 141 & 30.1 & 49\% \\
+House & 1{,}037 & 27.1 & 46\% \\
+Solar panel & 141 & 8.3 & 50\% \\
+Tree & 738 & 6.9 & 36\% \\
+Pool & 239 & 1.0 & 34\% \\
+Vehicle & 1{,}066 & 0.5 & 40\% \\
+Pavement & 144 & 0.03 & 64\% \\
+Unknown & 2{,}000 & 52.8 & 20\% \\
+\midrule
+All objects & 7{,}111 & 340.1 & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Two records sit beside the beliefs and are not in them. Over the captured ground the store
+holds 428 Sentinel-2 passes (1{,}108{,}216 samples), seven NAIP photographs (9{,}201) and one
+lidar survey of height above ground (5{,}159). A sample is the mean of the pixels that fall
+on the object, weighted by how much of each pixel is inside the outline. Nothing there has
+been turned into a likelihood, so none of it moves a belief or appears on the map.
+
+\section{Leakage and Road Topology}
+\label{sec:leak}
+A companion manuscript~\cite{das2026planetary} builds on spectral kernel
+dynamics~\cite{das2026kernel} and asks when a digital twin changes for reasons other than the
+world. It calls any gain, loss or redistribution of structure in the twin that is not due to
+change on the ground, to new observations, or to a stated compression \emph{representation
+leakage}. It proposes spectral diagnostics for it on surface graphs of fixed topology, proves
+that keeping fewer than $\beta_0 + \beta_1$ Laplacian modes loses a component or a cycle from
+the compressed representation (under an assumption, A2, that the low modes carry the cycles),
+and leaves open whether any diagnostic can tell leakage from real change once drift and
+registration error are injected (its problem Q14). Its kernel is a spectral filter on a
+graph; the kernels of Section~\ref{sec:intro} are perception models, and the two are not
+related. The Tempe store suits Q14 for two reasons. The true change between its captures is
+zero, because all 50 show one image. And every factor records the capture, the zoom and the
+image it came from, so each change in a belief can be traced to its cause instead of being
+inferred from the map. This section uses both, and measures the paper's topology bound on
+Tempe's streets. All of it is read-only, on 26~November.
+
+\subsection{A replay in capture order}
+Beliefs were recomputed after each of the 50 captures from the factors of that capture and
+the ones before it, once multiplying every detection in and once with one message per image
+(Section~\ref{sec:looks}), and nothing was written. Corrections and rover factors were left
+out, so that only the one image is evidence. The factors all carry the same date, 1~June
+2023, so the replay orders by capture rather than by time. Each object's first appearance
+and each later hit or miss was then given one of five causes. Two bring pixels the store had
+not read: \emph{new ground}, where no earlier capture covered the object, and \emph{newly
+resolvable}, where earlier captures covered it at under 64 pixels. Three read pixels it
+had: \emph{re-found}, a first appearance where an earlier capture had covered the object at
+64 pixels or more and the detector missed it; and re-looks at a known object at a
+\emph{finer} zoom (by at least a fifth) or at the \emph{same or a coarser} one.
+
+Of the 7{,}111 first appearances, 3{,}548 were on new ground, 674 newly resolvable, and
+2{,}889 re-found. Of those 2{,}889, 2{,}723 lie at least 20\,m inside the earlier footprint, so
+they are not edge effects, and 1{,}996 were 256 pixels or larger in that earlier view.
+There were 630 finer re-looks and 1{,}151 at the same or a coarser zoom.
+
+The two rules differ in what a re-look does to an object already in the model
+(Fig.~\ref{fig:leakage}). Multiplying detections in, a finer re-look moved the log-odds of
+existence by 2.77, a factor of 16, at the second, third and fourth look alike, and 707
+objects ended above 0.99. With one message per image the same re-looks moved it by 0.71,
+then 0.07, then 0.04, and none ended above 0.99. Re-looks at the same zoom moved it less
+under both rules, and under the second rule by nothing after the third. Re-looks turned an
+object from present to absent three times under either rule, and 17 objects ended believed
+absent under both.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{leakage}
+\caption{The replay of the 50 captures, all of one 2023 image. (a)~Objects whose existence
+belief is above 0.99 after each capture, under each rule. (b)~Median change in the log-odds
+of existence caused by one re-look at a known object, by the number of earlier looks. Red:
+every detection counts; blue: one message per image. Filled: finer zoom than before; open:
+the same or coarser. Under the first rule, same-zoom re-looks after the fourth are omitted
+because the belief had already reached 1.}
+\label{fig:leakage}
+\end{figure}
+
+Counting each image once therefore removes leakage of certainty, and it leaves leakage of
+objects. On a fixed carrier, the 100\,m grid of Section~\ref{sec:maps} with its graph
+Laplacian (3{,}692 cells), we summed each object's existence belief into its cell and split
+the change after each capture by cause. Re-found objects made 43\% of the energy of that
+change under both rules, new ground 50\% and newly resolvable 7\%. Re-looks made almost none:
+they move a belief from 0.9 to 0.99, which hardly changes a count. Re-found objects are a
+change in the graph itself, nodes added on pixels already read, and the manuscript leaves
+graphs whose topology changes outside its scope. The causes also differ in scale. The lowest
+5\% of the grid's modes, wavelengths longer than about 800\,m, hold 38\% of the change from
+new ground, 28\% from re-found objects and 5--10\% from re-looks, so leakage leans to short
+wavelengths without separating cleanly.
+
+The manuscript's leakage surrogate, the sum over the first 128 modes of the per-mode
+residual of its Algorithm~1 with its P8 constants ($\sigma^2 = 1$, $\mu^2 = 2$, $h_0 = 1$)
+and weights $c_l^2$ scaled to mean one, was computed after each capture. Steps where re-found
+objects and same-zoom re-looks made over half the change, 22 of the 50, were labelled
+leakage. The surrogate separated them from the rest with an area under the ROC curve of
+0.39, and its step-to-step change with 0.56; neither is better than chance. The surrogate is
+a function of the state, not of the change, and the provenance in the store already labels
+each change. That labelling is what a surrogate would need to be calibrated against.
+
+\subsection{Road topology}
+The road layer of the model was compared with OpenStreetMap's drivable streets inside the
+ground the captures viewed, 1{,}141\,ha. Streets were drawn as their centrelines widened by
+4.5\,m for residential streets and up to 12\,m for motorways, which gives 119\,ha, against
+98\,ha for the model's roads believed present. Of the street area, 54\% lies on a model road,
+and 65\% of the model's road area lies on a street; the rest is driveways, alleys, parking
+aisles and the offset between the two sources. Inside the coverage the street graph has 522
+junctions, 711 segments, 16 components (the coverage is in patches) and 205 independent
+cycles, the city blocks.
+
+Table~\ref{tab:topo} gives the Betti numbers of both layers drawn on square cells. At 2\,m
+the model's roads are 361 separate pieces, where the streets are 21, and they close 26 loops,
+where the streets close 227. Some of those 26 may be holes where a vehicle stands rather than
+blocks. The largest piece holds 18\% of the road area. The model loses the city's topology at
+segmentation, before any compression: each capture's road masks end at the frame and at every
+tree and car, and fusion joins pieces only when they overlap. Coarser cells then take loops
+from the streets too, 114 of 227 at 10\,m and 10 at 20\,m, once a cell is as wide as a
+residential street. That is a loss to compression in the manuscript's sense, though here the
+compression is of resolution rather than of spectral modes.
+
+\begin{table}[t]
+\caption{Components ($\beta_0$) and loops ($\beta_1$) of the road layer inside the viewed
+ground, the model's roads against OpenStreetMap's drivable streets}
+\label{tab:topo}
+\centering
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+ & \multicolumn{2}{c}{Model} & \multicolumn{2}{c}{OpenStreetMap} \\
+Cell & $\beta_0$ & $\beta_1$ & $\beta_0$ & $\beta_1$ \\
+\midrule
+2\,m & 361 & 26 & 21 & 227 \\
+5\,m & 363 & 10 & 19 & 221 \\
+10\,m & 382 & 3 & 72 & 114 \\
+20\,m & 312 & 0 & 182 & 10 \\
+\midrule
+Street graph & & & 16 & 205 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The manuscript's bound itself was checked on the streets. Overpass would not return the
+whole city in time, so the street graph fetched for the viewed ground and about 200\,m round
+it was used: 953 junctions, 1{,}323 segments, two components and 372 cycles. In 25 square
+windows of each size, the largest connected piece was taken, its vertex Laplacian
+diagonalised, and a cycle basis projected onto the lowest $k_{\min} = \beta_0 + \beta_1$
+modes, as in the manuscript's Remark~6. Table~\ref{tab:a2} gives the result. The floor is
+about a third of all the modes, so a street network keeps its blocks only if it is hardly
+compressed. In rank, A2 held in every window of 400 and 800\,m, and failed in 4 of 25 at
+1{,}600\,m, where at most three more modes restored it, as the manuscript's augmentation
+predicts. But the fidelity $\rho$, the smallest singular value of the projected cycle
+basis, falls with size, to a median of $10^{-4}$ at 1{,}600\,m, and its logarithm correlates
+$-0.65$ to $-0.75$ with that of the window's junction count. The cycles are in the low modes
+in principle and barely so in number, at cycle-length ratios of 2 to 6, beyond the range
+($\gamma \le 2$, $\beta_1 \le 3$) where the manuscript's problem Q30 asks for its constants.
+
+\begin{table}[t]
+\caption{Assumption A2 of~\cite{das2026planetary} on Tempe street windows, 25 of each size.
+Medians, with the 10th--90th percentile range of $\rho$}
+\label{tab:a2}
+\centering\footnotesize
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Window & 400\,m & 800\,m & 1{,}600\,m \\
+\midrule
+Junctions & 15 & 29 & 77 \\
+Cycles $\beta_1$ & 3 & 6 & 21 \\
+$k_{\min}$ / junctions & 0.35 & 0.33 & 0.29 \\
+Rank holds at $k_{\min}$ & 25 & 25 & 21 \\
+Extra modes, at most & 0 & 0 & 3 \\
+$\rho$ at $k_{\min}$ & 0.35 & 0.05 & $10^{-4}$ \\
+$\rho$, 10th--90th & 0.08--0.57 & 0.008--0.46 & 0--0.006 \\
+Cycle-length ratio $\gamma$ & 2.0 & 2.7 & 6.0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Observations on the Interface}
+\label{sec:interface}
+\begin{itemize}
+\item \emph{Truncated search.} At the largest search square, entity search reported that it
+had reached a store limit and matched 87 solar panels where the area summary counts 170.
+Sorting by area therefore missed the largest objects until the square was made smaller.
+\item \emph{Change totals.} The per-category counts in the change report sum only the listed
+objects (40 of 2{,}406).
+\item \emph{Two meanings of category.} The capture list counts detections by their category at
+ingest, and the capture graph counts them by the entity's current category. For one capture
+the first shows no unknown nodes and the second 34 of 176.
+\item \emph{Speckle.} Pavement entities have a median area of 0.74\,m$^2$, and one capture
+stored road nodes of 0.07--0.37\,m$^2$. Nothing filtered sub-pixel fragments at ingest.
+Section~\ref{sec:fused} records the filter added afterwards.
+\item \emph{Missing reach.} At the time of the queries there was no tool for field readings and
+none for the captures that missed an entity, and both needed SQL. Section~\ref{sec:fused}
+records the routes added afterwards. The published map draws neither.
+\end{itemize}
+
+\section{Limitations}
+\label{sec:limits}
+The first thirteen items describe the read-only queries. Several of the gaps they name were
+closed afterwards, and Section~\ref{sec:fused} gives the result; the measurements themselves
+were not recomputed.
+\begin{itemize}
+\item There is no ground truth. The re-find rate measures agreement between runs of one
+detector, not accuracy. A false detection at the first sighting counts as an object that
+later looks failed to find.
+\item GSD is nominal. Where the loaded imagery is coarser than the frame, pixel counts
+overstate what the detector could see.
+\item Pixel size, zoom change and category are correlated, and the analysis does not separate
+them beyond the tables shown.
+\item Each transect tile is a single look, roughly a fifth to a third of its objects are
+unknown, and the tiles are not contiguous.
+\item The comparison squares in Table~\ref{tab:boxes} were captured at different resolutions.
+\item Laser targets inherit errors in rover position, heading and capture pose of a few metres
+each, about the size of the objects they are matched to.
+\item The image notes are generated text, and keyword matching on them is approximate.
+\item The imagery date was not recorded at the time of the queries, so nothing in
+Sections~\ref{sec:city}--\ref{sec:loop} dates what is on the ground. It is recorded now, and
+every \code{urban\_v1} observation dates from the 2023 image.
+\item The reward of Section~\ref{sec:reward} is the model's own entropy. It pays for
+confidence whether or not the label is right, and with no feedback in the store nothing here
+checks it.
+\item The band rates in Table~\ref{tab:arms} are not a controlled comparison. Each zoom was
+used on different ground: fine views on housing and the campus, wide views on the whole box.
+\item The value model of Section~\ref{sec:value} treats objects as independent, uses pixel
+area but not the change of zoom that Fig.~\ref{fig:refind}(b) shows to matter, applies one
+$\kappa$ to every band, and gives a capture no cost. It was not tested against new captures.
+\item A cell is 100\,m and counts as covered at half. Captures smaller than that are left out
+of the coverage maps, though their entities are counted.
+\item The rover's path distance depends on the threshold used to reject position wander, by
+about 10\%, and ground driven twice appears twice.
+\item The two image-reliability numbers, 0.05 and 0.10, are set by hand. One image cannot
+fit them, and a second vintage or more corrections would.
+\item The fused map shows beliefs as last seen, at the date of the 2023 image, and it has no
+edition decayed to the day it is drawn.
+\item The photograph under the map is the September 2023 aerial survey, not the Bing image
+the objects were found on.
+\item The map covers the viewed ground and 11\% of the city. It is replaced when the store
+changes, and no earlier drawing is kept.
+\item Hectares on the map are probability-weighted cell sums. They are not the outline areas
+of Section~\ref{sec:city}, and the two tables do not add.
+\item The replay of Section~\ref{sec:leak} uses the factors the store holds now, after the
+fragment filter, so it is not the history as it happened. A re-found object may be a false
+detection rather than one missed before, and the causes rest on nominal GSD and on each
+object's point, not its outline.
+\item The leakage surrogate was run with the manuscript's verification constants, which it
+does not offer as a sensor model, on 50 steps of one image. Nothing was injected, so the
+test is of the null case only.
+\item The registration by view of Section~\ref{sec:views} reaches eight objects. Its gates (the
+angle from the sun, the share of sky in a patch, how long a heading is kept, the label
+likelihoods) were set by judgment, the spectrometer's patch is assumed to lie at the image centre,
+and the keyframe labels of a cluttered view change between runs of the segmenter.
+\item The first run of the sampling loop (Section~\ref{sec:firstrun}) is one run of 30 captures
+per policy with no repeat, on one image, and Thompson sampling used a single zoom band.
+\item OpenStreetMap is not ground truth for pavement. The drivable network leaves out
+alleys, driveways and parking aisles, and the street widths are assumed by class.
+\end{itemize}
+
+\section{Recommendations}
+\label{sec:next}
+Of the list below, the size-dependent miss model, the fragment filter, a channel for
+corrections and a route from rover readings into the store were built after the queries.
+Section~\ref{sec:fused} gives what they changed. The rest stand.
+\begin{enumerate}
+\item Make the miss likelihood depend on the object's pixel area, using
+Fig.~\ref{fig:refind}(a), or raise the resolvable size from 64 to about 4{,}000 pixels. The
+measurements above used the fixed value, which doubts objects the detector had a one-in-ten
+chance of finding. Section~\ref{sec:fused} replaces it with a model fitted to those looks.
+\item Revisit at the zoom of the first sighting. Same-zoom looks re-find 78\%, and wide views
+of finely mapped areas mostly add misses.
+\item Add a SAM~3 prompt for open water, and check it on Tempe Town Lake.
+\item Break the house--building tie with a second source or with user feedback. The channel
+now exists and holds eight corrections, not yet enough to settle it.
+\item Fragments below 64 image pixels are now stored and left out of the belief
+(Section~\ref{sec:fused}). The measurements above still count them.
+\item Add read-only tools for field readings and for an entity's misses, and fix the search
+limit and the change totals.
+\item Capture the residential squares and the campus at one resolution before comparing solar
+or tree cover.
+\end{enumerate}
+For the adaptive sampling loop of Section~\ref{sec:loop}:
+\begin{enumerate}
+\setcounter{enumi}{7}
+\item Store the reward of each capture at ingest, split into new and re-found objects, so
+that a sampler can read it without replaying the belief history.
+\item Give each \code{WorldSampler} point a count of pulls and a sum of rewards, set its
+length scales to the size of a footprint, and divide rewards by the probability of the draw.
+With those it can run UCB1, Thompson sampling or Exp3.
+\item Survey at one zoom before using counts as rewards. At 0.2\,m the box of
+Fig.~\ref{fig:coverage} takes about 370 captures.
+\item Test whether counts from a wide view predict counts from a fine one. If they do, a
+coarse first pass gives the discovery term a spatial prior.
+\item Register rover targets to entities, then record a rover reading as feedback on the
+entity under it. That gives the reward a check that does not come from the detector.
+\item Have the rover spread its laser targets. Three stops now hold four fifths of them.
+\end{enumerate}
+From the leakage replay and the road comparison of Section~\ref{sec:leak}:
+\begin{enumerate}
+\setcounter{enumi}{13}
+\item Before creating an object on pixels a capture has already read, ask whether that
+capture should have found it, using the detection model of Section~\ref{sec:fused}. A
+re-found object is the detector's second chance, not new ground, and could enter as such.
+\item Tag each ingest with the causes used here, so that leakage is counted as captures
+arrive rather than by replay.
+\item Use the replay as a benchmark for Q14 of~\cite{das2026planetary}: inject footprint
+shifts, dropped captures and zoom changes into it, and score any leakage diagnostic against
+the labels the store's provenance gives.
+\item Join road pieces across frames and occluders, and check the result against the
+street graph, by its components and loops as well as its area.
+\end{enumerate}
+
+\section{Conclusion}
+A day of read-only questions was enough to show four things. The world model already
+separates campus from housing and resolves block-scale patterns such as pool density. Its
+reports of change over unchanged imagery measure the detector, and they show that SAM~3
+re-finds an object reliably only when it is large in the frame and viewed at the zoom at which
+it was first seen. The rover's readings and the aerial model overlap in space but hardly in
+content, which makes them complementary and leaves their registration as the next thing to
+test. And the store already records what an adaptive sampler needs: where it has looked, at
+what zoom, how unsure it is, and how much each capture taught it. On those records the zoom
+of a capture matters more than its place, a capture near 0.2\,m per pixel returns the most,
+and most of the box has not been seen at that zoom. What is missing is the connection from
+these records to \code{WorldSampler} and to the rover, and a source of truth other than the
+detector.
+
+Two of those gaps were then worked on. A sampling loop in the scene store ran once, and
+Thompson sampling returned 2.4 times the new information of uniform draws
+(Section~\ref{sec:firstrun}). The rover's readings were registered by the view it had of each
+object (Section~\ref{sec:views}): most are flanks, most patches hold several surfaces, and 61
+readings on eight objects count. That is a route from the rover into the store, and it is not yet
+a source of truth.
+
+Counting each image once, which the repeated detections had asked for, takes the existence
+beliefs down to what a single look can support: eight objects remain above 0.99, where 715
+stood. The map that composes those beliefs over the viewed ground is now published, and it
+makes the same point in area. Eleven percent of the city has been seen, about a third of that
+seen ground is accounted for by a stored object, and the colour of a cell is right about two
+times in five. The corrections, the rover factors and the satellite samples are recorded and
+none of them yet moves the map.
+
+Because the true change is zero, the same store measures leakage. Counting each image once
+stopped repeat looks from inflating certainty. It left the larger share: two fifths of the
+objects first appeared on ground that an earlier capture had already resolved, so the twin
+still gains structure from re-reading one image. Its road layer is in hundreds of pieces and
+has lost most of the city's blocks, at segmentation rather than at compression.
+
+\begin{thebibliography}{99}
+
+\bibitem{deepgis2026}
+J.~Das, ``{DeepGIS}: A geospatial mission operations system with a spatiotemporal world
+model,'' Earth Innovation Hub, Tech. Rep., Nov. 2026.
+[Online]. Available: \url{https://github.com/Earth-Innovation-Hub/deepgis-xr}
+
+\bibitem{carion2025sam3}
+N.~Carion \emph{et~al.}, ``{SAM}~3: Segment anything with concepts,'' arXiv preprint, 2025.
+
+\bibitem{kernelcal}
+Earth Innovation Hub, ``kernelcal: Calibrated fusion of perception kernels,'' software, 2026.
+
+\bibitem{settles2009}
+B.~Settles, ``Active learning literature survey,'' Univ. Wisconsin--Madison, Madison, WI, USA,
+Comput. Sci. Tech. Rep. 1648, 2009.
+
+\bibitem{auer2002finite}
+P.~Auer, N.~Cesa-Bianchi, and P.~Fischer, ``Finite-time analysis of the multiarmed bandit
+problem,'' \emph{Mach. Learn.}, vol.~47, no.~2--3, pp. 235--256, 2002.
+
+\bibitem{das2015}
+J.~Das \emph{et~al.}, ``Data-driven robotic sampling for marine ecosystem monitoring,''
+\emph{Int. J. Robot. Res.}, vol.~34, no.~12, pp. 1435--1452, 2015.
+
+\bibitem{mcp2024}
+Anthropic, ``Model Context Protocol specification,'' 2024. [Online]. Available:
+\url{https://modelcontextprotocol.io}
+
+\bibitem{rasmussen2006}
+C.~E. Rasmussen and C.~K.~I. Williams, \emph{Gaussian Processes for Machine Learning}.
+Cambridge, MA, USA: MIT Press, 2006.
+
+\bibitem{krause2008}
+A.~Krause, A.~Singh, and C.~Guestrin, ``Near-optimal sensor placements in {G}aussian
+processes: Theory, efficient algorithms and empirical studies,'' \emph{J. Mach. Learn. Res.},
+vol.~9, pp. 235--284, 2008.
+
+\bibitem{srinivas2010}
+N.~Srinivas, A.~Krause, S.~Kakade, and M.~Seeger, ``Gaussian process optimization in the
+bandit setting: No regret and experimental design,'' in \emph{Proc. Int. Conf. Mach. Learn.},
+2010, pp. 1015--1022.
+
+\bibitem{thompson1933}
+W.~R. Thompson, ``On the likelihood that one unknown probability exceeds another in view of
+the evidence of two samples,'' \emph{Biometrika}, vol.~25, no.~3/4, pp. 285--294, 1933.
+
+\bibitem{auer2002nonstochastic}
+P.~Auer, N.~Cesa-Bianchi, Y.~Freund, and R.~E. Schapire, ``The nonstochastic multiarmed bandit
+problem,'' \emph{SIAM J. Comput.}, vol.~32, no.~1, pp. 48--77, 2002.
+
+\bibitem{das2026kernel}
+J.~Das, ``Spectral kernel dynamics via maximum caliber: Fixed points, geodesics, and phase
+transitions,'' arXiv preprint arXiv:2604.09745, 2026.
+
+\bibitem{das2026planetary}
+J.~Das, ``Spectral kernel dynamics for planetary surface graphs: Distinction dynamics and
+topological conservation,'' arXiv preprint arXiv:2604.20887, 2026.
+
+\end{thebibliography}
+
+\end{document}
