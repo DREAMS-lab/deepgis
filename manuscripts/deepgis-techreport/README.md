@@ -19,7 +19,7 @@ The robot side of the same system is in the companion
 [substrate report](../dreams-substrate-techreport/).
 
 - `deepgis_techreport.tex` – source (bibliography inline, diagrams in TikZ)
-- `deepgis_techreport.pdf` – built copy (7 December 2026, 13 pages)
+- `deepgis_techreport.pdf` – built copy (8 December 2026, 13 pages)
 - `figures/` – figures specific to the report; the others come from `docs/images/`
 
 Build from this directory with two `pdflatex` passes. With Docker:

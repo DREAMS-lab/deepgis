@@ -63,7 +63,8 @@ lidar's blind zone as a cliff, and a request whose second robot was dropped with
 One extension is new: the planner now has a rover exploration action and knows when the
 multirotor is sitting on the rover, so that ``survey 50 by 50 metres and land on the rover
 while the rover explores for ten minutes'' becomes a four-step plan in which the landing waits
-for the rover to come home. That plan validates and repeats; it has not yet been flown.
+for the rover to come home. Flown five times on the twin, it completed three times; both
+failures were the rover's, not the plan's.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -769,7 +770,8 @@ step path already did.
 \end{tikzpicture}
 \caption{The partial order planned for ``kestrel, do a 50 by 50 metre survey and land on
 badger, while earth rover explores for ten minutes'', from the live state in which the
-quadrotor was on the rover's pad. Steps 2 and 3 run at the same time. A dry run; not flown.}
+quadrotor was on the rover's pad. Steps 2 and 3 run at the same time. Flown three times from
+this state (Table~\ref{tab:pair}).}
 \label{fig:order}
 \end{figure}
 
@@ -779,14 +781,53 @@ never looks for a pad that is moving. Four dry runs gave the same four steps. Th
 the goal in 5 to 11\,s. In the three runs that were timed the planner took 0.4\,s, and VAL
 accepted each plan. The survey is
 budgeted at 27.5\% of the battery and the search for the pad at 8\%, against a 25\% reserve.
-Nothing was flown: these are plans from live state, checked, not missions.
 
-Three things about this plan are worth stating before anyone flies it. The quadrotor will
-finish its survey well before the rover is home, and will hover until then. If the
-exploration ends in any way but success, the landing is skipped and the quadrotor is left
-holding where its survey ended, because the plan's runner starts steps and never stops a
-vehicle; a person sends it home. And the simulator has not been measured with both vehicles
-moving at once.
+\subsection{Flying it}
+
+\begin{table}[t]
+\centering
+\caption{The sentence of Fig.~\ref{fig:order} flown on the Locutus twin, 7 and 8 December
+2026. Explore: simulated seconds used of the ten-minute budget, and metres driven. Landed:
+horizontal distance of the landed quadrotor from the rover's reference point; the pad sits
+about 1.1 to 1.2\,m from it. Time: wall-clock seconds for the plan.}
+\label{tab:pair}
+\footnotesize
+\begin{tabular}{@{}l>{\raggedright\arraybackslash}p{19mm}>{\raggedright\arraybackslash}p{27mm}cc@{}}
+\toprule
+Run & Start & Result & Landed & Time \\
+\midrule
+1 & quadrotor at its home & rover's SLAM stalled at 457\,s, 276\,m; landing skipped & -- & 645 \\
+2 & as 1, map kept & all four steps; explore 151\,s, 69\,m & 1.0\,m & 270 \\
+\addlinespace
+3 & aboard, fresh map & rover found no safe arc at 232\,s, 161\,m; landing skipped & -- & 366 \\
+4 & aboard, fresh map & all four steps; explore 290\,s, 203\,m & 1.1\,m & 498 \\
+5 & aboard, fresh map & all four steps; explore 178\,s, 137\,m & 1.3\,m & 336 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The first attempt to fly it from the state of Fig.~\ref{fig:order} found no plan. With the
+quadrotor aboard and the rover at its start, the planner called the goal unreachable. The
+exploration action removes the rover from where it was and puts it at its start. When the two
+places are the same, ENHSP applies the removal last, so the rover was nowhere and could not be
+landed on. A five-line domain shows the same behaviour; VAL and the local replay, which apply
+the removal first, had passed the same plan. The domain now has a second exploration action
+for a rover that starts at home and does not move it, with a test. Runs 1 and 2 of
+Table~\ref{tab:pair} were flown before that change, with the quadrotor first moved to its own
+home: the plan was then a plain take-off with the exploration beside it. Runs 3 to 5 started from
+a restarted world and a fresh rover map, with the quadrotor landed on the rover, and gave the
+four steps of Fig.~\ref{fig:order} each time.
+
+Three of five flights completed every step, and each time the quadrotor came down 1.0 to
+1.3\,m from the rover's reference point, where the pad is. In run 5 its reported altitude was
+0.7\,m against 1.1 to 1.4\,m in the others, so whether it sat squarely on the pad there is not
+certain. Both failures were the rover's: once its SLAM pose stopped advancing,
+once its local planner found no arc to a waypoint with a safe exit. In each the landing was
+skipped and the quadrotor was left hovering where its survey ended, as expected, and the
+client sent it home. No failure was in the plan or the landing. The quadrotor finished its 578\,m survey in
+about 130\,s and then hovered until the rover was home. ``Ten minutes'' turned out to be a
+ceiling: the explorer reported the area explored and drove home after 178 to 290 simulated
+seconds. The rover's own test for being home passed at 2.6 to 4.9\,m from its start.
 
 %======================================================================
 \section{Capacity and Placement}
@@ -826,6 +867,8 @@ that world's window and display on an earlier day moved it only to 0.47: one thr
 simulator's server is close to saturated by the scene and its sensors, and more threads do
 not help.
 A mission's ``ten minutes'' is simulated time, and takes more than twice as long there.
+With both Locutus vehicles moving (Table~\ref{tab:pair}), the simulator averaged 0.67 to 0.73
+of real time over each flight.
 
 \emph{Placement.} A whole world is the unit that moves. The home-base world was made by
 committing the Locutus container to an image, 121\,GB on disk, and pulling it over the
@@ -837,16 +880,16 @@ would meet the same list.
 \section{Limitations and Future Work}
 \label{sec:limits}
 
-\emph{Single runs, in simulation.} Every result here is one run on a twin. The exploration
+\emph{Single runs, in simulation.} Apart from the five flights of Table~\ref{tab:pair},
+every result here is one run on a twin. The exploration
 sessions of Table~\ref{tab:sessions} show what happened, not how often it happens. No command
 from this substrate has reached a vehicle in the field; the field rover reports and is
 advised, and no more~\cite{deepgis2026}.
 
-\emph{The two-robot mission has been planned, not flown.} The extension of
-Section~\ref{sec:multi} passes its tests and validates from live state. Its first flight will
-also be the first time the simulator carries a survey and an exploration together. The
-extension and the port of Section~\ref{sec:port} are live on the lab's machines but, as of
-7~December, not yet committed to their repositories.
+\emph{The two-robot mission, five flights.} Three from a fresh map are too few to give a
+rate, and the two rover failures are known only by their messages. The extension of
+Section~\ref{sec:multi} was submitted to its repository on 8~December; the port of
+Section~\ref{sec:port} is live on the lab's machines but, as of 7~December, not yet committed.
 
 \emph{A plan can lose a clause without saying so.} The step path dropped a whole robot from a
 request and returned a plan that looked complete. The goal path at least reports what it
@@ -898,7 +941,8 @@ with a registry file each and a few lines in the server that drives them.
 They also show what it does not buy. A stack that drives in one world stood still in another
 for reasons no test had named, a request lost a robot between the sentence and the plan, and
 the rover's worst day came from a sensor that had quietly stopped arriving. Each of those was
-found in a twin, where it cost a reset. The next steps are to fly the two-robot mission, to
+found in a twin, where it cost a reset. The two-robot mission has now flown,
+three times in five end to end. The next steps are to find why the rover failed in the other two, to
 make a plan account for its sentence, to commit the port, to put the contract under a test
 that all four implementations pass, and to carry the same checks to the vehicle in the field.
 
