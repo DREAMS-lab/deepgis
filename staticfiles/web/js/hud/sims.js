@@ -1,5 +1,5 @@
-// Lab simulation desktops on the Earth search page. The list comes from
-// /label/api/sims/ (any signed-in account). Each Open link is a path on this site.
+// Lab simulation desktops on the Earth search page and the moon viewer. The list comes from
+// /label/api/sims/?body=<the HUD's body> (any signed-in account). Each Open link is a path on this site.
 // A stopped desktop (status down) has no Open link; staff also see unlisted ports and, on lab
 // rows carrying control, the simulator's state with Start / Stop / Reset (/ Recover) buttons that
 // queue a job on the twin control service and follow it until it finishes.
@@ -8,6 +8,8 @@
     const btn = document.getElementById('hudSimsBtn');
     if (!list || !btn) return;
 
+    const cfg = document.getElementById('hudConfig');
+    const BODY = cfg && cfg.dataset.body === 'moon' ? 'moon' : 'earth';
     const PANEL_PATH = /^\/openuav\/llm\/40\d{3}\/$/;
     const SESSION_SLUG = /^ktwin-[a-z0-9-]{1,34}$/;
     const LAB_SLUG = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -229,7 +231,7 @@
         note('Loading simulations…');
         let resp;
         try {
-            resp = await fetch('/label/api/sims/', {
+            resp = await fetch('/label/api/sims/?body=' + BODY, {
                 credentials: 'same-origin',
                 headers: { Accept: 'application/json' },
             });

@@ -16,6 +16,7 @@ LAB = [
         "robots": ["otter_k", "xudrone"],
         "commands": True,
         "kind": "lab",
+        "body": "earth",
         "status": "unknown",
         "url": "/openuav/llm/40077/",
     },
@@ -26,6 +27,7 @@ LAB = [
         "robots": ["kestrel", "badger"],
         "commands": True,
         "kind": "lab",
+        "body": "earth",
         "status": "unknown",
         "url": "/openuav/llm/40088/",
     },
@@ -36,6 +38,7 @@ LAB = [
         "robots": ["otter"],
         "commands": True,
         "kind": "lab",
+        "body": "earth",
         "status": "unknown",
         "url": "/openuav/llm/40099/",
     },
@@ -431,3 +434,39 @@ class SimsMcpTests(TestCase):
                         side_effect=[reply(200, SERVICE_LAB), reply(200, done)]):
             out = self.tool("sim_status", slug="locutus", job_id=JOB["id"])
         self.assertEqual((out["sim"], out["job"]["state"]), ("held", "done"))
+
+
+class SimsBodyTests(TestCase):
+    def setUp(self):
+        User = get_user_model()
+        self.member = User.objects.create_user(username="pilot", password="pw", phone_number="+12015550141")
+        from deepgis_xr.apps.web.views.sims import sync_registry
+        moon = [
+            {"slug": "lunar-south-pole", "name": "Moonbase", "world": "Moonbase, lunar south pole",
+             "container": "digital-twin-lunar-south-pole", "host_port": 40033, "robots": ["rover", "hopper"],
+             "commands": True, "body": "moon"},
+            {"slug": "moonfall", "name": "Cis-lunar orbit", "world": "Cis-lunar orbit", "container": "digital-twin-moonfall",
+             "host_port": 40044, "robots": ["moonfall"], "commands": True, "body": "moon"},
+        ]
+        sync_registry(DECLARED[:2] + moon, [])
+
+    def slugs(self, query=""):
+        self.client.force_login(self.member)
+        return [s["slug"] for s in self.client.get(URL + query).json()["sims"]]
+
+    def test_each_viewer_lists_its_own_body(self):
+        earth = ["aquatic", "locutus", "tempe-lake"]
+        self.assertCountEqual(self.slugs(), earth)
+        self.assertCountEqual(self.slugs("?body=earth"), earth)
+        self.assertEqual(self.slugs("?body=moon"), ["lunar-south-pole", "moonfall"])
+
+    def test_unknown_body_is_400(self):
+        self.client.force_login(self.member)
+        self.assertEqual(self.client.get(URL + "?body=mars").status_code, 400)
+
+    def test_declared_body_is_checked(self):
+        from deepgis_xr.apps.web.views.sims import sync_registry
+        bad = [dict(DECLARED[0], body="pluto")]
+        with self.assertRaises(ValueError):
+            sync_registry(bad, [])
+        self.assertEqual(Simulation.objects.get(slug="aquatic").body, "earth")

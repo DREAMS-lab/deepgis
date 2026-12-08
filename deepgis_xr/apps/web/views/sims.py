@@ -1,8 +1,9 @@
 """Lab OpenUAV desktops for the search page.
 
-GET /label/api/sims/ lists kind=lab rows for any signed-in DeepGIS account, the
-account's own session rows, and for staff the kind=unlisted rows (a desktop port
-found published with no registry row). Each url is a path on this site.
+GET /label/api/sims/?body=earth|moon lists that body's kind=lab rows for any signed-in
+DeepGIS account, the account's own session rows, and for staff the kind=unlisted rows (a
+desktop port found published with no registry row). Without body it is earth; session and
+unlisted rows are earth's. Each url is a path on this site.
 Signed-out requests get 401.
 
 sync_registry() makes the lab rows match a declared list of lab desktops and the
@@ -32,6 +33,7 @@ PORT_MAX = 40999
 SESSION_PORT_MIN = 40100
 SESSION_PORT_MAX = 40199
 LAB_SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
+BODIES = {key for key, _label in Simulation.BODIES}
 
 
 def lab_ports():
@@ -69,6 +71,7 @@ def public_row(sim):
         "robots": [r for r in robots if isinstance(r, str)],
         "commands": bool(sim.commands),
         "kind": sim.kind,
+        "body": sim.body,
         "status": sim.status if sim.status in ("unknown", "up", "down") else "unknown",
         "url": url,
     }
@@ -81,11 +84,14 @@ def sims_list(request):
             {"error": "login_required", "login_url": "/label/admin/login/?next=/label/3d/search/"},
             status=401,
         )
+    body = request.GET.get("body") or "earth"
+    if body not in BODIES:
+        return JsonResponse({"error": "body must be one of: " + ", ".join(sorted(BODIES))}, status=400)
     rows = []
     shown = Q(kind="lab") | Q(kind="session", owner=request.user, status__in=("unknown", "up", "down"))
     if request.user.is_staff:
         shown |= Q(kind="unlisted")
-    visible = Simulation.objects.filter(shown).order_by("position", "name")
+    visible = Simulation.objects.filter(shown, body=body).order_by("position", "name")
     states = twin_control.lab_states() if request.user.is_staff else {}
     for sim in visible:
         row = public_row(sim)
@@ -134,6 +140,10 @@ def _declared_row(item):
         raise ValueError(f"{slug}: robots must be a list of callsigns.")
     row["robots"] = robots
     row["commands"] = bool(item.get("commands", False))
+    body = item.get("body", "earth")
+    if body not in BODIES:
+        raise ValueError(f"{slug}: body must be one of {sorted(BODIES)}.")
+    row["body"] = body
     return slug, row
 
 
@@ -141,7 +151,7 @@ def sync_registry(declared, observed, *, apply=True, now=None):
     """Make the Sims rows account for every lab desktop and every published desktop port.
 
     declared: lab desktops in display order, each {slug, name, world, container, host_port,
-    robots, commands}. observed: [{container, host_port}] for the running containers that
+    robots, commands, body (default earth)}. observed: [{container, host_port}] for the running containers that
     publish a port in PORT_MIN-PORT_MAX. A declared desktop is up when its container
     publishes its port. A published port with no row of any kind gets a kind=unlisted row,
     shown to staff, until it is declared or stops. Session rows are the builder's; they

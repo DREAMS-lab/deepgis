@@ -1081,7 +1081,7 @@ so a city block fits in a model's context.
 | `sim_status` | One twin; with `job_id`, that control job's state and output |
 | `sim_control` | Operator tokens only (hidden from the others): start, stop, reset or recover a twin's simulator. Describes the action unless `confirm: true`, then queues a job; `reason` is required and goes in the audit log |
 
-Staff get the same controls on the search page's Sims list (Start, Stop, Reset and,
+Staff get the same controls on the Sims lists (the search page lists Earth's twins, the moon viewer the Moon's, by each row's `body`) (Start, Stop, Reset and,
 where offered, Recover, with the simulator's state on each row). Both go through a
 small service on the twin host (`DEEPGIS_TWIN_CONTROL_URL` / `_TOKEN` in `.env`) that
 holds the list of twins and their allowed actions, runs one job per twin at a time and

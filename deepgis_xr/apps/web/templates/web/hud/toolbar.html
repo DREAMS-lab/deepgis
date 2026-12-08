@@ -40,13 +40,13 @@
             <i class="fas fa-cube"></i>
             <span>Models</span>
         </button>
-        {% if hud_body == "earth" %}
-        {% if user.is_authenticated %}
+        {% if hud_body == "earth" or hud_body == "moon" %}{% if user.is_authenticated %}
         <button class="hud-btn hud-sims" id="hudSimsBtn" data-panel="simsPanel" title="Open a lab simulation desktop in a new tab">
             <i class="fas fa-desktop"></i>
             <span>Sims</span>
         </button>
-        {% endif %}
+        {% endif %}{% endif %}
+        {% if hud_body == "earth" %}
         <button class="hud-btn hud-weather" id="hudWeatherBtn" data-panel="weatherPanel">
             <i class="fas fa-cloud-sun"></i>
             <span>Weather</span>

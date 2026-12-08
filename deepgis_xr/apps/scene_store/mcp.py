@@ -661,7 +661,7 @@ def _lab_sims():
 
 def _sim_row(sim, states):
     state = states.get(sim.slug) or {}
-    return {'slug': sim.slug, 'world': sim.world, 'robots': sim.robots if isinstance(sim.robots, list) else [],
+    return {'slug': sim.slug, 'world': sim.world, 'body': sim.body, 'robots': sim.robots if isinstance(sim.robots, list) else [],
             'desktop': 'up' if sim.status == 'up' else ('down' if sim.status == 'down' else 'unknown'),
             'sim': state.get('sim', 'unknown'), 'detail': state.get('detail', ''),
             'actions': state.get('actions', []), 'job': state.get('job')}
@@ -924,7 +924,7 @@ TOOL_LIST = [{'name': name, 'title': title, 'description': desc,
 SIM_SLUG = _str('Lab twin, e.g. locutus (list_sims names them)')
 SIM_TOOLS = [
     ('list_sims', 'Lab simulation twins',
-     "The lab's simulation twins in the order of the search page's Sims list: world, robots, "
+     "The lab's simulation twins in the order of the Sims lists: world, body (earth or moon: which viewer lists it), robots, "
      'whether the desktop is up, the simulator state (running; held = stopped and kept down until '
      'started; frozen = a PX4 clock stopped; partial; stopped; container stopped), the actions '
      'it allows and any control job in progress. control is unavailable when the twin control '
