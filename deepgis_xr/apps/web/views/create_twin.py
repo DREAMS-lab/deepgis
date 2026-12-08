@@ -26,7 +26,7 @@ from django.http import JsonResponse
 from django.views.decorators.http import require_GET, require_POST
 
 from . import pilot
-from .sims import drop_session, panel_path, register_session, set_session_status
+from .sims import drop_session, lab_names, panel_path, register_session, set_session_status
 
 JOB_TTL_SEC = 6 * 3600
 JOB_KEY = "create-twin-job:{}"
@@ -246,7 +246,7 @@ def _forward_builder(job, nadir=""):
         "host_port": job["host_port"],
         "idle_ttl_sec": IDLE_TTL_SEC,
         "disk_quota_mb": DISK_QUOTA_MB,
-        "protected_names": sorted(PROTECTED_NAMES),
+        "protected_names": sorted(PROTECTED_NAMES | lab_names()),
     }
     if job.get("dem"):
         payload["dem"] = job["dem"]

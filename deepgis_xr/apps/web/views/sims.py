@@ -1,10 +1,17 @@
 """Lab OpenUAV desktops for the search page.
 
-GET /label/api/sims/ lists kind=lab rows for any signed-in DeepGIS account.
-Each url is a path on this site. Signed-out requests get 401.
+GET /label/api/sims/ lists kind=lab rows for any signed-in DeepGIS account, the
+account's own session rows, and for staff the kind=unlisted rows (a desktop port
+found published with no registry row). Each url is a path on this site.
+Signed-out requests get 401.
+
+sync_registry() makes the lab rows match a declared list of lab desktops and the
+ports the host reports as published (management command sims_sync).
 """
 
 import json
+
+import re
 
 import requests
 from django.conf import settings
@@ -12,6 +19,7 @@ from django.core.cache import caches
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.http import JsonResponse
+from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
 from deepgis_xr.apps.core.models import Simulation
@@ -20,9 +28,23 @@ from . import robots
 
 PORT_MIN = 40000
 PORT_MAX = 40999
-LAB_PORTS = frozenset({40077, 40088, 40099})
 SESSION_PORT_MIN = 40100
 SESSION_PORT_MAX = 40199
+LAB_SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
+
+
+def lab_ports():
+    """Ports held by lab desktops, registered or found published without a row."""
+    return set(Simulation.objects.filter(kind__in=("lab", "unlisted")).values_list("host_port", flat=True))
+
+
+def lab_names():
+    """Slugs, containers and callsigns of the lab desktops, for the twin builder to leave alone."""
+    names = set()
+    for slug, container, robots in Simulation.objects.filter(kind="lab").values_list("slug", "container", "robots"):
+        names.update((slug, container))
+        names.update(r for r in (robots or []) if isinstance(r, str))
+    return names
 
 
 def panel_path(port):
@@ -59,9 +81,10 @@ def sims_list(request):
             status=401,
         )
     rows = []
-    visible = Simulation.objects.filter(
-        Q(kind="lab") | Q(kind="session", owner=request.user, status__in=("unknown", "up", "down"))
-    ).order_by("position", "name")
+    shown = Q(kind="lab") | Q(kind="session", owner=request.user, status__in=("unknown", "up", "down"))
+    if request.user.is_staff:
+        shown |= Q(kind="unlisted")
+    visible = Simulation.objects.filter(shown).order_by("position", "name")
     for sim in visible:
         row = public_row(sim)
         if row:
@@ -70,7 +93,7 @@ def sims_list(request):
 
 
 def allocate_session_port():
-    used = set(Simulation.objects.values_list("host_port", flat=True)) | LAB_PORTS
+    used = set(Simulation.objects.values_list("host_port", flat=True))
     for port in range(SESSION_PORT_MIN, SESSION_PORT_MAX + 1):
         if port not in used:
             return port
@@ -80,8 +103,124 @@ def allocate_session_port():
 def _check_session_port(port):
     if isinstance(port, bool) or not isinstance(port, int):
         raise ValueError("Session desktop port must be an integer.")
-    if port in LAB_PORTS or not SESSION_PORT_MIN <= port <= SESSION_PORT_MAX:
+    if port in lab_ports() or not SESSION_PORT_MIN <= port <= SESSION_PORT_MAX:
         raise ValueError("Session desktop port is outside the session band.")
+
+
+def _declared_row(item):
+    """One declared lab desktop, checked. Raises ValueError naming the bad field."""
+    if not isinstance(item, dict):
+        raise ValueError("Each declared desktop must be an object.")
+    slug = item.get("slug")
+    if not isinstance(slug, str) or not LAB_SLUG.match(slug) or slug.startswith("ktwin-"):
+        raise ValueError(f"Bad lab slug: {slug!r}")
+    port = item.get("host_port")
+    if isinstance(port, bool) or not isinstance(port, int) or not PORT_MIN <= port <= PORT_MAX:
+        raise ValueError(f"{slug}: host_port must be an integer in {PORT_MIN}-{PORT_MAX}.")
+    if SESSION_PORT_MIN <= port <= SESSION_PORT_MAX:
+        raise ValueError(f"{slug}: host_port {port} is in the session band.")
+    row = {"host_port": port}
+    for key, limit in (("name", 80), ("world", 120), ("container", 80)):
+        value = item.get(key)
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"{slug}: {key} is required.")
+        row[key] = value.strip()[:limit]
+    robots = item.get("robots", [])
+    if not isinstance(robots, list) or not all(isinstance(r, str) for r in robots):
+        raise ValueError(f"{slug}: robots must be a list of callsigns.")
+    row["robots"] = robots
+    row["commands"] = bool(item.get("commands", False))
+    return slug, row
+
+
+def sync_registry(declared, observed, *, apply=True, now=None):
+    """Make the Sims rows account for every lab desktop and every published desktop port.
+
+    declared: lab desktops in display order, each {slug, name, world, container, host_port,
+    robots, commands}. observed: [{container, host_port}] for the running containers that
+    publish a port in PORT_MIN-PORT_MAX. A declared desktop is up when its container
+    publishes its port. A published port with no row of any kind gets a kind=unlisted row,
+    shown to staff, until it is declared or stops. Session rows are the builder's; they
+    only get last_seen. Writes nothing unless apply is true.
+
+    Returns {"changes": [...], "problems": [...]}.
+    """
+    now = now or timezone.now()
+    if not isinstance(declared, list) or not isinstance(observed, list):
+        raise ValueError("declared and observed must be lists.")
+    rows = [_declared_row(item) for item in declared]
+    slugs = [slug for slug, _row in rows]
+    ports = [row["host_port"] for _slug, row in rows]
+    if len(set(slugs)) != len(slugs) or len(set(ports)) != len(ports):
+        raise ValueError("Declared slugs and ports must be unique.")
+    seen = {}
+    for item in observed:
+        port = item.get("host_port") if isinstance(item, dict) else None
+        name = item.get("container") if isinstance(item, dict) else None
+        if isinstance(port, int) and not isinstance(port, bool) and PORT_MIN <= port <= PORT_MAX and isinstance(name, str):
+            seen[port] = name[:80]
+    changes, problems = [], []
+
+    stale = Simulation.objects.filter(kind="unlisted").exclude(host_port__in=[p for p in seen if p not in ports])
+    for sim in stale:
+        changes.append(f"port {sim.host_port}: unlisted row removed")
+    if apply:
+        stale.delete()
+
+    for position, (slug, row) in enumerate(rows, start=1):
+        port = row["host_port"]
+        up = seen.get(port) == row["container"]
+        if port in seen and not up:
+            problems.append(f"{slug}: port {port} is published by {seen[port]}, not {row['container']}")
+        moved = sorted(p for p, c in seen.items() if c == row["container"] and p != port)
+        if moved:
+            problems.append(f"{slug}: declared on {port} but {row['container']} publishes {moved[0]}")
+        current = Simulation.objects.filter(slug=slug).first()
+        if current is not None and current.kind != "lab":
+            problems.append(f"{slug}: a {current.kind} row already uses this slug")
+            continue
+        clash = Simulation.objects.filter(host_port=port).exclude(slug=slug).exclude(kind="unlisted").first()
+        if clash is not None:
+            problems.append(f"{slug}: port {port} is already registered to {clash.slug}")
+            continue
+        fields = dict(row, kind="lab", status="up" if up else "down", position=position)
+        if current is None:
+            changes.append(f"{slug}: added on {port}, {fields['status']}")
+        else:
+            diff = sorted(k for k, v in fields.items() if getattr(current, k) != v)
+            if diff:
+                detail = fields["status"] if diff == ["status"] else ", ".join(diff) + " updated"
+                changes.append(f"{slug}: {detail}")
+        if up:
+            fields["last_seen"] = now
+        if apply:
+            Simulation.objects.update_or_create(slug=slug, defaults=fields)
+
+    for sim in Simulation.objects.filter(kind="lab").exclude(slug__in=slugs):
+        problems.append(f"{sim.slug}: lab row is not in the declared list")
+        up = seen.get(sim.host_port) == sim.container
+        if apply:
+            Simulation.objects.filter(pk=sim.pk).update(
+                status="up" if up else "down", **({"last_seen": now} if up else {}))
+
+    registered = set(Simulation.objects.exclude(kind="unlisted").values_list("host_port", flat=True)) | set(ports)
+    for port, container in sorted(seen.items()):
+        if port in registered:
+            continue
+        problems.append(f"port {port} ({container}) is published but not in the registry")
+        slug = f"port-{port}"
+        if not Simulation.objects.filter(slug=slug, kind="unlisted").exists():
+            changes.append(f"port {port}: unlisted row added")
+        if apply:
+            Simulation.objects.update_or_create(slug=slug, defaults={
+                "name": f"Port {port}", "world": f"Unregistered desktop :{port}", "container": container,
+                "host_port": port, "robots": [], "commands": False, "kind": "unlisted",
+                "status": "up", "last_seen": now, "position": 90,
+            })
+
+    if apply:
+        Simulation.objects.filter(kind="session", host_port__in=list(seen)).update(last_seen=now)
+    return {"changes": changes, "problems": problems}
 
 
 def _place_label(look_at):
