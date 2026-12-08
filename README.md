@@ -530,7 +530,7 @@ where the data say little (`scene_store/traits.py`; an exact GP in torch).
   `coral_bridge` (dock, survey/coverage, `approach_tag`); see
   [Earth-Innovation-Hub/CoRAL](https://github.com/Earth-Innovation-Hub/CoRAL)
   and the twin pack
-  [`digital-twins/udrone`](https://github.com/Earth-Innovation-Hub/digital-twins/tree/main/udrone).
+  [`digital-twins/udrone`](https://github.com/DREAMS-lab/digital-twins/tree/main/udrone).
 - The pilot knows the robots: *"what robots are nearby?"*, *"how far is
   otter from the other robots?"*, *"which robots are in the Locutus world?"*
   are answered from the registry, nearest first. A world or a robot named as
