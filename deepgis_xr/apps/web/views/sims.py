@@ -24,6 +24,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from deepgis_xr.apps.core.models import Simulation
 
+from .. import twin_control
 from . import robots
 
 PORT_MIN = 40000
@@ -85,9 +86,12 @@ def sims_list(request):
     if request.user.is_staff:
         shown |= Q(kind="unlisted")
     visible = Simulation.objects.filter(shown).order_by("position", "name")
+    states = twin_control.lab_states() if request.user.is_staff else {}
     for sim in visible:
         row = public_row(sim)
         if row:
+            if sim.kind == "lab" and sim.slug in states:
+                row["control"] = states[sim.slug]
             rows.append(row)
     return JsonResponse({"sims": rows})
 
@@ -300,14 +304,58 @@ def _builder_ready():
                 and getattr(settings, "DEEPGIS_TWIN_BUILDER_TOKEN", ""))
 
 
+def _staff_lab(request, slug):
+    if not request.user.is_staff:
+        return None
+    return Simulation.objects.filter(slug=slug, kind="lab").first()
+
+
+def _lab_control(request, sim):
+    """Queue start, stop, reset or recover on a lab twin's simulator (staff). Stop holds it down."""
+    try:
+        data = json.loads(request.body or b"{}")
+    except ValueError:
+        return JsonResponse({"error": "Invalid JSON"}, status=400)
+    data = data if isinstance(data, dict) else {}
+    action = data.get("action")
+    if action not in twin_control.ACTIONS:
+        return JsonResponse({"error": "action must be start, stop, reset, or recover"}, status=400)
+    reason = data.get("reason") if isinstance(data.get("reason"), str) else ""
+    try:
+        job = twin_control.act(sim.slug, action, by=f"deepgis:{request.user.get_username()}", reason=reason)
+    except twin_control.ControlError as exc:
+        return JsonResponse({"error": str(exc)}, status=exc.status)
+    return JsonResponse({"ok": True, "job": job}, status=202)
+
+
+@require_GET
+def sims_job(request, slug, job_id):
+    """A lab twin's control job and the twin's state now (staff)."""
+    if not request.user.is_authenticated:
+        return JsonResponse({"error": "login_required"}, status=401)
+    sim = _staff_lab(request, slug)
+    if sim is None:
+        return JsonResponse({"error": "No such twin."}, status=404)
+    try:
+        job = twin_control.job(job_id)
+    except twin_control.ControlError as exc:
+        return JsonResponse({"error": str(exc)}, status=exc.status)
+    if job is None or job["slug"] != sim.slug:
+        return JsonResponse({"error": "No such job."}, status=404)
+    return JsonResponse({"job": job, "control": twin_control.lab_states().get(sim.slug)})
+
+
 @require_POST
 def sims_control(request, slug):
-    """Stop, start, or purge the signed-in owner's session twin."""
+    """Stop, start, or purge the signed-in owner's session twin; staff also run a lab twin's simulator."""
     if not request.user.is_authenticated:
         return JsonResponse(
             {"error": "login_required", "login_url": "/label/admin/login/?next=/label/3d/search/"},
             status=401,
         )
+    lab = _staff_lab(request, slug)
+    if lab is not None:
+        return _lab_control(request, lab)
     sim = _own_session(request.user, slug)
     if sim is None:
         return JsonResponse({"error": "No such twin."}, status=404)

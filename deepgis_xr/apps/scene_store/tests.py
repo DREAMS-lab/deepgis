@@ -535,7 +535,7 @@ class McpTests(TransactionTestCase):
         self.assertEqual(tools, {'world_stats', 'list_scene_graphs', 'get_scene_graph', 'world_summary',
                                  'find_entities', 'get_entity', 'world_changes', 'area_histogram', 'trait_map',
                                  'assess_point', 'field_readings', 'entity_looks', 'belief_history',
-                                 'entity_beliefs', 'next_view', 'sampler_pulls'})
+                                 'entity_beliefs', 'next_view', 'sampler_pulls', 'list_sims', 'sim_status'})
         self.assertEqual(self._rpc('nope').json()['error']['code'], -32601)
         self.assertEqual(self._rpc('tools/call', {'name': 'nope'}).json()['error']['code'], -32602)
 
