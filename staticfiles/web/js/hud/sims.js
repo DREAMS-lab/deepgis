@@ -1,5 +1,6 @@
 // Lab simulation desktops on the Earth search page. The list comes from
 // /label/api/sims/ (any signed-in account). Each Open link is a path on this site.
+// A stopped desktop (status down) has no Open link; staff also see unlisted ports.
 (function () {
     const list = document.getElementById('simsList');
     const btn = document.getElementById('hudSimsBtn');
@@ -49,8 +50,13 @@
             robots.className = 'sim-row-robots';
             const names = Array.isArray(sim.robots) ? sim.robots.filter(function (r) { return typeof r === 'string'; }) : [];
             const yours = sim.kind === 'session';
-            const stopped = yours && sim.status === 'down';
-            robots.textContent = names.join(', ') + (yours ? ' · yours' : '') + (stopped ? ' · stopped' : '');
+            const unlisted = sim.kind === 'unlisted';
+            const stopped = sim.status === 'down';
+            const parts = [names.join(', ')];
+            if (yours) parts.push('yours');
+            if (unlisted) parts.push('not in the registry');
+            if (stopped) parts.push('stopped');
+            robots.textContent = parts.filter(Boolean).join(' · ');
             text.append(title, robots);
             const actions = document.createElement('div');
             actions.className = 'sim-actions';

@@ -810,14 +810,16 @@ class Simulation(models.Model):
     """One OpenUAV desktop. Several robots can share it.
 
     The browser opens /openuav/llm/<host_port>/ in a new tab. That path is derived
-    from host_port; this row never stores a host address. status and last_seen are
-    for a later heartbeat. Lab desktops are listed whether or not a heartbeat has run.
+    from host_port; this row never stores a host address. For lab rows, status and
+    last_seen come from the sims_sync command. A kind=unlisted row is a desktop port
+    the host publishes with no other row; only staff see it.
     """
 
     KINDS = [
         ('lab', 'Lab twin'),
         ('session', 'Session'),
         ('course', 'Course'),
+        ('unlisted', 'Unlisted port'),
     ]
     STATUSES = [
         ('unknown', 'Unknown'),
