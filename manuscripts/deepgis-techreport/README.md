@@ -7,7 +7,8 @@ PDDL planning for two twins and SPAR-generated domains, per-robot command sets, 
 learning loop), and the WebXR cockpit. It presents DeepGIS as a geospatial mission operations system for field science
 and exploration, and `sec:lunar` sets out what carries over to lunar surface operations and what
 does not. Tempe measurements (store census, land use, detector repeatability, rover
-readings, sampling maps, and the fused map) are in the companion experiments report, not
+readings, sampling maps, and the fused map) are in the companion experiments report
+(`../tempe-experiments-techreport/`), not
 here. The world-model formalism in `sec:world` matches the deployed factor graph: a
 14-dimensional category posterior, per-image looks, and the fitted detection model. A
 signed-in superuser can rebuild it with
