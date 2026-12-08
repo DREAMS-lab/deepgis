@@ -16,7 +16,7 @@ and the
 Machines are named by role and network addresses are omitted.
 
 - `dreams_substrate_techreport.tex` – source (bibliography inline, diagrams in TikZ)
-- `dreams_substrate_techreport.pdf` – built copy (7 December 2026, 9 pages)
+- `dreams_substrate_techreport.pdf` – built copy (8 December 2026, 10 pages)
 - `figures/` – the two rover displays
 
 Build from this directory with two `pdflatex` passes.

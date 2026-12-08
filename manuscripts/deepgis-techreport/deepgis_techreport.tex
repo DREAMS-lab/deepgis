@@ -847,7 +847,10 @@ wrote the plan directly, 33 and 38 of 60 were correct: 15 of Gemma's 27 failures
 multirotor on the rover before the rover had reached its place, and both models planned requests
 that cannot be met. On the twins, four requests (one for a single vehicle, two with a dependency and one with
 parallel work) were flown once each: the PDDL path met every goal, and the step path met only the
-single-vehicle one.
+single-vehicle one. A later sentence for the same pair, a 50 by 50\,m survey and a landing on the
+rover while the rover explores, was flown five times in the Locutus world: three flights completed
+every step, and both failures were in the rover's exploration, not in the plan or the
+landing~\cite{substrate2026}.
 
 \emph{Generated domains.} The domain was written by hand. SPAR's generator~\cite{huang2026spar},
 run on the same two local models with the domain's action descriptions and the site's state
@@ -1119,8 +1122,9 @@ evidence when a pose is optimised, and a landmark subgraph that a rover takes in
 \emph{Evaluation.} The results in this report are single runs on the live system or in
 simulation. The pilot's mapping from sentences to actions and the cockpit's comfort need
 repeated trials. Repeated views of one Tempe image are measured in the companion
-report~\cite{tempe2026}. The PDDL path's twin flights are one per request and condition: they
-show that the step path cannot do those requests, not success rates. PDDL goals are also
+report~\cite{tempe2026}. The PDDL path's twin flights are one per request and condition, apart from
+the five flights of one two-robot sentence: they show that the step path cannot do those requests,
+not success rates. PDDL goals are also
 unordered, so a spoken order that no precondition enforces can be lost.
 
 %======================================================================
