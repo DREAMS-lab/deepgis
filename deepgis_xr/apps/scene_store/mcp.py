@@ -1,7 +1,9 @@
-"""Read-only MCP server over the scene-graph store (streamable HTTP, stateless, JSON replies).
+"""MCP server over the scene-graph store and the lab twins (streamable HTTP, stateless, JSON replies).
 
     POST /api/v1/mcp     JSON-RPC 2.0: initialize, ping, tools/list, tools/call
     Authorization: Bearer <token>, whose sha256 is listed in SCENE_MCP_TOKENS ("hex,hex")
+    or in SCENE_MCP_OPERATOR_TOKENS. Only operator tokens see and may call sim_control, the
+    one tool that changes anything (it starts, stops or resets a lab twin's simulator).
 
 The tools wrap the same queries as /webclient/sampler/world/*. Areas are a point and a radius
 instead of a bbox, and entities come back as centre points unless outlines are asked for, so
@@ -25,6 +27,8 @@ from django.http import HttpResponse, JsonResponse
 from django.utils.dateparse import parse_datetime
 from django.views.decorators.csrf import csrf_exempt
 
+from deepgis_xr.apps.core.models import Simulation
+from deepgis_xr.apps.web import twin_control
 from deepgis_xr.apps.web.models import FieldReading
 
 from . import assess, fusion, imagery_watch, layers, priors, sampler, traits, views
@@ -61,7 +65,10 @@ INSTRUCTIONS = (
     "was taken (captured_at). get_entity's layers hold what Sentinel-2 passes, NAIP aerial "
     "photographs and a lidar survey measured over the object (NDVI series, height): a record "
     "with its own dates, not part of the beliefs. Below the low-confidence threshold the category is 'unknown' and candidates hold "
-    "the best guesses. Coordinates are WGS84 [lon, lat] degrees, areas square metres, times UTC."
+    "the best guesses. Coordinates are WGS84 [lon, lat] degrees, areas square metres, times UTC. "
+    "list_sims and sim_status report the lab's simulation twins (desktop up or down, simulator "
+    "running, held, frozen or stopped, and any control job); an operator token also has "
+    "sim_control, which describes an action unless confirm is true and then queues it."
 )
 
 
@@ -638,6 +645,80 @@ def sampler_pulls(args):
                          limit=_int(args, 'limit', 50, 500))
 
 
+# ---- lab twins (Sims list) ---------------------------------------------------------------------
+
+SIM_EFFECTS = {
+    'start': 'start the container if it has exited, then the simulator',
+    'stop': 'stop the simulator; the desktop stays up and the simulator stays down until started',
+    'reset': 'stop and start the simulator: vehicles back at their spawn points, PX4 rebooted',
+    'recover': 'restart the container and its sidecars, then the simulator',
+}
+
+
+def _lab_sims():
+    return list(Simulation.objects.filter(kind='lab').order_by('position', 'name'))
+
+
+def _sim_row(sim, states):
+    state = states.get(sim.slug) or {}
+    return {'slug': sim.slug, 'world': sim.world, 'body': sim.body, 'robots': sim.robots if isinstance(sim.robots, list) else [],
+            'desktop': 'up' if sim.status == 'up' else ('down' if sim.status == 'down' else 'unknown'),
+            'sim': state.get('sim', 'unknown'), 'detail': state.get('detail', ''),
+            'actions': state.get('actions', []), 'job': state.get('job')}
+
+
+def _lab_sim(args):
+    slug = _text(args, 'slug')
+    sim = Simulation.objects.filter(slug=slug, kind='lab').first() if slug else None
+    if sim is None:
+        raise ToolError(f"no lab twin {slug!r}; list_sims names them")
+    return sim
+
+
+def list_sims(args):
+    states = twin_control.lab_states()
+    return {'control': 'available' if states else 'unavailable',
+            'sims': [_sim_row(sim, states) for sim in _lab_sims()]}
+
+
+def sim_status(args):
+    sim = _lab_sim(args)
+    out = _sim_row(sim, twin_control.lab_states())
+    job_id = _text(args, 'job_id')
+    if job_id:
+        try:
+            job = twin_control.job(job_id)
+        except twin_control.ControlError as exc:
+            raise ToolError(str(exc))
+        if job is None or job['slug'] != sim.slug:
+            raise ToolError(f'no job {job_id!r} for {sim.slug}')
+        out['job'] = job
+    return out
+
+
+def sim_control(args, client):
+    sim = _lab_sim(args)
+    action = _text(args, 'action')
+    reason = _text(args, 'reason')
+    if action not in SIM_EFFECTS:
+        raise ToolError('action must be start, stop, reset, or recover')
+    if not reason:
+        raise ToolError('reason is required; it goes in the audit log')
+    current = _sim_row(sim, twin_control.lab_states())
+    if action not in current['actions']:
+        raise ToolError(f"{action} is not available for {sim.slug} (allowed: {', '.join(current['actions']) or 'none'})")
+    if not _bool(args, 'confirm'):
+        return {'dry_run': True, 'slug': sim.slug, 'action': action, 'effect': SIM_EFFECTS[action],
+                'current': {k: current[k] for k in ('sim', 'detail', 'job')},
+                'next': 'call again with confirm: true to run it'}
+    try:
+        job = twin_control.act(sim.slug, action, by=f'mcp:{client}', reason=reason)
+    except twin_control.ControlError as exc:
+        raise ToolError(str(exc))
+    return {'slug': sim.slug, 'action': action, 'job': job,
+            'next': 'poll sim_status with this job_id until the job is done or failed'}
+
+
 # ---- tool list ---------------------------------------------------------------------------------
 
 def _num(desc):
@@ -840,6 +921,44 @@ TOOL_LIST = [{'name': name, 'title': title, 'description': desc,
               'annotations': {'readOnlyHint': True, 'openWorldHint': False}}
              for name, title, desc, props, req, _ in TOOLS]
 
+SIM_SLUG = _str('Lab twin, e.g. locutus (list_sims names them)')
+SIM_TOOLS = [
+    ('list_sims', 'Lab simulation twins',
+     "The lab's simulation twins in the order of the Sims lists: world, body (earth or moon: which viewer lists it), robots, "
+     'whether the desktop is up, the simulator state (running; held = stopped and kept down until '
+     'started; frozen = a PX4 clock stopped; partial; stopped; container stopped), the actions '
+     'it allows and any control job in progress. control is unavailable when the twin control '
+     'service cannot be reached; the simulator fields are then unknown.',
+     {}, [], list_sims),
+    ('sim_status', 'One lab twin',
+     "One twin's row from list_sims; with job_id, that control job's state and the tail of its output.",
+     {'slug': SIM_SLUG, 'job_id': _str('A job id that sim_control returned')}, ['slug'], sim_status),
+]
+OPERATOR_TOOLS = [
+    ('sim_control', 'Start, stop or reset a lab twin',
+     "Start, stop, reset or recover a lab twin's simulator. start starts the container if it has "
+     'exited and then the simulator; stop stops only the simulator (the desktop stays up and it '
+     'stays down until started); reset stops and starts it, putting the vehicles back at their '
+     'spawn points; recover restarts the container and is offered for few twins. Without '
+     'confirm it only says what would happen and the current state. With confirm: true it '
+     'queues a job (one per twin at a time) and returns its id; poll sim_status with job_id. '
+     'Every request is logged with this client and the reason.',
+     {'slug': SIM_SLUG, 'action': {'type': 'string', 'enum': list(SIM_EFFECTS)},
+      'reason': _str('Why, for the audit log'), 'confirm': _flag('Run it (default false: describe only)')},
+     ['slug', 'action', 'reason'], sim_control),
+]
+SIM_FNS = {name: fn for name, *_, fn in SIM_TOOLS}
+OPERATOR_FNS = {name: fn for name, *_, fn in OPERATOR_TOOLS}
+SIM_LIST = [{'name': name, 'title': title, 'description': desc,
+             'inputSchema': {'type': 'object', 'properties': props, 'required': req},
+             'annotations': {'readOnlyHint': True, 'openWorldHint': False}}
+            for name, title, desc, props, req, _ in SIM_TOOLS]
+OPERATOR_LIST = [{'name': name, 'title': title, 'description': desc,
+                  'inputSchema': {'type': 'object', 'properties': props, 'required': req},
+                  'annotations': {'readOnlyHint': False, 'destructiveHint': True,
+                                  'idempotentHint': False, 'openWorldHint': True}}
+                 for name, title, desc, props, req, _ in OPERATOR_TOOLS]
+
 
 # ---- JSON-RPC ----------------------------------------------------------------------------------
 
@@ -855,6 +974,26 @@ def _tool_error(message):
     return {'content': [{'type': 'text', 'text': message}], 'isError': True}
 
 
+def _reply(out):
+    text = json.dumps(out, separators=(',', ':'), default=str)
+    if len(text) > MAX_TEXT:
+        return _tool_error(f'the answer is {len(text) // 1000} kB; ask for fewer items or a smaller radius')
+    return {'content': [{'type': 'text', 'text': text}], 'isError': False}
+
+
+def _call_sim(name, args, auth):
+    args = args if isinstance(args, dict) else {}
+    try:
+        if name in OPERATOR_FNS:
+            return _reply(OPERATOR_FNS[name](args, auth['client']))
+        return _reply(SIM_FNS[name](args))
+    except ToolError as exc:
+        return _tool_error(str(exc))
+    except Exception:
+        log.exception('mcp tool %s failed', name)
+        return _tool_error('internal error; see the deepgis-xr log')
+
+
 def _call(name, args):
     if not fusion.enabled():
         return _tool_error('the observations database is not configured')
@@ -865,13 +1004,12 @@ def _call(name, args):
     except Exception:
         log.exception('mcp tool %s failed', name)
         return _tool_error('internal error; see the deepgis-xr log')
-    text = json.dumps(out, separators=(',', ':'), default=str)
-    if len(text) > MAX_TEXT:
-        return _tool_error(f'the answer is {len(text) // 1000} kB; ask for fewer items or a smaller radius')
-    return {'content': [{'type': 'text', 'text': text}], 'isError': False}
+    return _reply(out)
 
 
-def _handle(m):
+def _handle(m, auth=None):
+    auth = auth or {'scope': 'read', 'client': 'unknown'}
+    operator = auth['scope'] == 'operator'
     if isinstance(m, dict) and 'method' not in m and ('result' in m or 'error' in m):
         return None
     if not isinstance(m, dict) or m.get('jsonrpc') != '2.0' or not isinstance(m.get('method'), str):
@@ -888,9 +1026,12 @@ def _handle(m):
     if method == 'ping':
         return _ok(mid, {})
     if method == 'tools/list':
-        return _ok(mid, {'tools': TOOL_LIST})
+        return _ok(mid, {'tools': TOOL_LIST + SIM_LIST + (OPERATOR_LIST if operator else [])})
     if method == 'tools/call':
         name = params.get('name')
+        if name in SIM_FNS or (operator and name in OPERATOR_FNS):
+            log.info('mcp %s by %s %s', name, auth['client'], json.dumps(params.get('arguments'), default=str)[:300])
+            return _ok(mid, _call_sim(name, params.get('arguments') or {}, auth))
         if name not in TOOL_FNS:
             return _err(mid, -32602, f'unknown tool: {name}')
         log.info('mcp %s %s', name, json.dumps(params.get('arguments'), default=str)[:300])
@@ -898,14 +1039,27 @@ def _handle(m):
     return _err(mid, -32601, f'method not found: {method}')
 
 
-def _token_ok(request):
+def _digests(value):
+    return [d.strip() for d in (value or '').split(',') if d.strip()]
+
+
+def _token_auth(request):
+    """{'scope': 'read' | 'operator', 'client': first 8 hex of the token's sha256}, or None."""
     auth = request.headers.get('Authorization', '')
     token = auth[7:].strip() if auth[:7].lower() == 'bearer ' else ''
     if not token:
-        return False
+        return None
     digest = hashlib.sha256(token.encode()).hexdigest()
-    known = [d.strip() for d in (settings.SCENE_MCP_TOKENS or '').split(',') if d.strip()]
-    return any(hmac.compare_digest(d, digest) for d in known)
+    client = digest[:8]
+    if any(hmac.compare_digest(d, digest) for d in _digests(getattr(settings, 'SCENE_MCP_OPERATOR_TOKENS', ''))):
+        return {'scope': 'operator', 'client': client}
+    if any(hmac.compare_digest(d, digest) for d in _digests(settings.SCENE_MCP_TOKENS)):
+        return {'scope': 'read', 'client': client}
+    return None
+
+
+def _token_ok(request):
+    return _token_auth(request) is not None
 
 
 @csrf_exempt
@@ -917,14 +1071,15 @@ def mcp_view(request):
     origin = request.headers.get('Origin')
     if origin and origin not in ALLOWED_ORIGINS:
         return JsonResponse(_err(None, -32000, 'origin not allowed'), status=403)
-    if not _token_ok(request):
+    auth = _token_auth(request)
+    if auth is None:
         return JsonResponse(_err(None, -32001, 'a valid bearer token is required'), status=401)
     try:
         msg = json.loads(request.body)
     except ValueError:
         return JsonResponse(_err(None, -32700, 'parse error'), status=400)
     batch = isinstance(msg, list)
-    replies = [r for r in (_handle(m) for m in (msg if batch else [msg])) if r is not None]
+    replies = [r for r in (_handle(m, auth) for m in (msg if batch else [msg])) if r is not None]
     if not replies:
         return HttpResponse(status=202)
     return JsonResponse(replies if batch else replies[0], safe=False)

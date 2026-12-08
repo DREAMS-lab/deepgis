@@ -257,6 +257,10 @@ DEEPGIS_TWIN_BUILDER_URL = os.environ.get('DEEPGIS_TWIN_BUILDER_URL', '')
 DEEPGIS_TWIN_BUILDER_TOKEN = os.environ.get('DEEPGIS_TWIN_BUILDER_TOKEN', '')
 DEEPGIS_TWIN_JOBS_DIR = os.environ.get('DEEPGIS_TWIN_JOBS_DIR', '')
 DEEPGIS_TWIN_BUILDER_STUB_FAIL = os.environ.get('DEEPGIS_TWIN_BUILDER_STUB_FAIL', '') == '1'
+# Staff start/stop/reset of the lab twins' simulators (twin_control.py). The service address
+# and token live only in .env. When either is empty the Sims list shows no controls.
+DEEPGIS_TWIN_CONTROL_URL = os.environ.get('DEEPGIS_TWIN_CONTROL_URL', '')
+DEEPGIS_TWIN_CONTROL_TOKEN = os.environ.get('DEEPGIS_TWIN_CONTROL_TOKEN', '')
 
 # Superuser manuscript builds (views/latex_build.py). The builder address and
 # token live only in .env. When either is empty the endpoint says it is not configured.
@@ -278,6 +282,8 @@ VEHICLE_ENROLL_SECRET = os.environ.get('VEHICLE_ENROLL_SECRET', '')
 ROBOT_READ_TOKENS = os.environ.get('ROBOT_READ_TOKENS', '')
 # Clients of the scene-graph MCP server (/api/v1/mcp), as "sha256hex,..." of their bearer tokens.
 SCENE_MCP_TOKENS = os.environ.get('SCENE_MCP_TOKENS', '')
+# The subset of those clients that may also start, stop and reset the lab twins (sim_control).
+SCENE_MCP_OPERATOR_TOKENS = os.environ.get('SCENE_MCP_OPERATOR_TOKENS', '')
 # Every gunicorn worker must see the same latest pose, so production points the
 # "live" cache at redis; without LIVE_CACHE_URL each process keeps its own.
 LIVE_CACHE_URL = os.environ.get('LIVE_CACHE_URL', '')

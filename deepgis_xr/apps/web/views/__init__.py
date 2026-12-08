@@ -73,7 +73,7 @@ from .craters import pilot_crater_score, pilot_crater_scores, pilot_craters
 from .vehicles import (vehicle_frame, vehicle_frame_image, vehicle_pose, vehicle_product, vehicle_product_json,
                        vehicles_live, vehicles_nearby)
 from .twin_access import twin_access
-from .sims import sims_control, sims_list
+from .sims import sims_control, sims_job, sims_list
 from .create_twin import pilot_create_twin, pilot_create_twin_status
 from .llm_access import llm_access, llm_exchange, llm_gate
 from .llm_chat import llm_chat, llm_chat_models
@@ -134,6 +134,7 @@ __all__ = [
     "twin_access",
     "sims_list",
     "sims_control",
+    "sims_job",
     "pilot_create_twin",
     "pilot_create_twin_status",
     "llm_access",

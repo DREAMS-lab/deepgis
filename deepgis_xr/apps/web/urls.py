@@ -90,6 +90,7 @@ urlpatterns = [
     path('label/api/twin-access/', views.twin_access, name='twin_access'),
     path('label/api/sims/', views.sims_list, name='sims_list'),
     path('label/api/sims/<slug:slug>/', views.sims_control, name='sims_control'),
+    path('label/api/sims/<slug:slug>/jobs/<str:job_id>/', views.sims_job, name='sims_job'),
     # llm.deepgis.org chat: superusers only (views/llm_access.py, views/llm_chat.py)
     path('label/llm-gate/', views.llm_gate, name='llm_gate'),
     path('label/api/llm-exchange/', views.llm_exchange, name='llm_exchange'),

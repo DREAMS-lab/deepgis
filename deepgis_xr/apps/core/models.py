@@ -812,7 +812,8 @@ class Simulation(models.Model):
     The browser opens /openuav/llm/<host_port>/ in a new tab. That path is derived
     from host_port; this row never stores a host address. For lab rows, status and
     last_seen come from the sims_sync command. A kind=unlisted row is a desktop port
-    the host publishes with no other row; only staff see it.
+    the host publishes with no other row; only staff see it. body is the viewer whose
+    Sims list shows the row (earth: the search page; moon: the moon viewer).
     """
 
     KINDS = [
@@ -820,6 +821,10 @@ class Simulation(models.Model):
         ('session', 'Session'),
         ('course', 'Course'),
         ('unlisted', 'Unlisted port'),
+    ]
+    BODIES = [
+        ('earth', 'Earth'),
+        ('moon', 'Moon'),
     ]
     STATUSES = [
         ('unknown', 'Unknown'),
@@ -842,6 +847,7 @@ class Simulation(models.Model):
         help_text="The OpenUAV panel on this port can fly, not only show the desktop",
     )
     kind = models.CharField(max_length=10, choices=KINDS, default='lab')
+    body = models.CharField(max_length=10, choices=BODIES, default='earth')
     status = models.CharField(max_length=10, choices=STATUSES, default='unknown')
     last_seen = models.DateTimeField(null=True, blank=True)
     owner = models.ForeignKey(

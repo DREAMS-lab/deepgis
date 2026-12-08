@@ -1053,7 +1053,8 @@ skip the world model.
 
 `POST /api/v1/mcp` serves the world model to MCP clients (Cursor, Claude,
 agents) over streamable HTTP: stateless JSON-RPC, read-only, with a bearer
-token whose SHA-256 is listed in `SCENE_MCP_TOKENS` (comma-separated). It is
+token whose SHA-256 is listed in `SCENE_MCP_TOKENS` (comma-separated), or in
+`SCENE_MCP_OPERATOR_TOKENS` for clients that may also run the lab twins. It is
 off until a token is configured. Areas are a point and a radius instead of a
 bbox, and objects come back as centre points unless outlines are asked for,
 so a city block fits in a model's context.
@@ -1076,6 +1077,16 @@ so a city block fits in a model's context.
 | `entity_beliefs` | Every live object's belief, in pages, so a whole taxonomy can be read |
 | `next_view` | The view a sampling policy would capture next and the bits it expects (a preview; nothing is stored) |
 | `sampler_pulls` | Stored sampling proposals: predicted against realised bits per capture, compared per policy |
+| `list_sims` | The lab's simulation twins: world, robots, desktop up or down, simulator state (running, held, frozen, stopped), allowed actions, any control job |
+| `sim_status` | One twin; with `job_id`, that control job's state and output |
+| `sim_control` | Operator tokens only (hidden from the others): start, stop, reset or recover a twin's simulator. Describes the action unless `confirm: true`, then queues a job; `reason` is required and goes in the audit log |
+
+Staff get the same controls on the Sims lists (the search page lists Earth's twins, the moon viewer the Moon's, by each row's `body`) (Start, Stop, Reset and,
+where offered, Recover, with the simulator's state on each row). Both go through a
+small service on the twin host (`DEEPGIS_TWIN_CONTROL_URL` / `_TOKEN` in `.env`) that
+holds the list of twins and their allowed actions, runs one job per twin at a time and
+logs who asked. Stop stops only the simulator: the desktop stays up and the simulator
+stays down until started. Nothing removes or recreates a lab container.
 
 Client configuration (Cursor `~/.cursor/mcp.json`):
 
@@ -1527,6 +1538,11 @@ DEEPGIS_PILOT_MCP_TOKEN=         # the READ-ONLY server's token, never a command
 # The command-enabled server, with a token of its own (its DREAMS_MCP_EXTRA_TOKENS).
 # DEEPGIS_PILOT_CONTROL_MCP_URL=http://<mcp-host>:8765/mcp
 # DEEPGIS_PILOT_CONTROL_MCP_TOKEN=
+# Lab twin start/stop/reset for staff and operator MCP tokens (optional; without both,
+# the Sims list shows no controls)
+# DEEPGIS_TWIN_CONTROL_URL=http://<twin-host>:8771
+# DEEPGIS_TWIN_CONTROL_TOKEN=
+# SCENE_MCP_OPERATOR_TOKENS=     # sha256 of each operator client's token
 
 # Live vehicles (optional; the pose endpoint returns 503 without tokens)
 # One "vehicle_id:sha256(token)" per vehicle, comma-separated; the token
