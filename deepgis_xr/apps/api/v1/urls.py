@@ -1,5 +1,7 @@
 from django.urls import include, path
 
+from deepgis_xr.apps.web import world_sample
+
 from .views import observe, prediction, training
 
 urlpatterns = [
@@ -33,4 +35,9 @@ urlpatterns = [
     path('scene-graph/',
          observe.get_scene_graph,
          name='get_scene_graph'),
+
+    # What DeepGIS holds at one robot pose: weather, elevation, soil, geology, scene graph
+    path('world-sample/',
+         world_sample.world_sample,
+         name='world_sample'),
 ]

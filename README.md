@@ -1105,6 +1105,32 @@ Create a token with `openssl rand -hex 24` and add `sha256sum` of it to
 - `POST /label/semi-supervised/api/save-labels/`: save labels
 - `GET /label/semi-supervised/api/get-images/`: get label images
 
+### World sample API
+
+- `GET /api/v1/world-sample/?lat=&lon=`: what DeepGIS holds about the world at one
+  robot pose, in one reply: air temperature, wind, ground elevation, soil type,
+  geology and the local scene graph. Optional parameters are `alt` (metres),
+  `radius_m` (half-width of the square scene search, 1–500 m; default 30), `max_nodes` (1–100;
+  default 20), and `fields` (a comma-separated subset of the six field names).
+  Requested fields report their `source` and a `status` of `ok`, `no_data` or
+  `error`. Unrequested fields return `{"status": "skipped"}`. A scene with no
+  captures is distinct from a surveyed area with no objects.
+
+  | Field | Source | Coverage |
+  |---|---|---|
+  | `temperature`, `wind` | Open-Meteo, current weather-model values | worldwide |
+  | `elevation` | surveys stored in `data/topo`, else the 30 m SRTM model | worldwide to 60° latitude |
+  | `soil` | USDA SSURGO through Soil Data Access | United States |
+  | `geology` | Macrostrat, the most detailed published map at the point | worldwide |
+  | `scene_graph` | the scene store: nearest objects and the links between them | where captures exist |
+
+  Third parties are asked about a rounded position (about 1 km for weather, 100 m
+  for soil, geology and the public elevation model), and their answers are cached by
+  it. Callers are signed-in users or services holding a vehicle pose token, a robot
+  read token or a scene MCP token. For fleet and field credentials, include
+  `vehicle=<id>`. Send bearer credentials in the `Authorization` header.
+  Code: `deepgis_xr/apps/web/world_sample.py`.
+
 ### Tile Catalog API
 
 - `GET /api/v1/tile-catalog/`: the hierarchical layer registry used by the
