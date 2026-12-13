@@ -15,7 +15,7 @@
 # `NullBooleanField`, `make_random_password`) before this bump. Do NOT bump
 # minor versions without rebuilding the Docker image and running
 # `python manage.py check && pytest`.
-Django==5.2.17
+Django==5.2.20
 # DRF 3.16+ is the first line that officially supports Django 5.2. Earlier
 # 3.15.x works on 4.2/5.0/5.1 but emits deprecation warnings on 5.2.
 djangorestframework==3.18.2
