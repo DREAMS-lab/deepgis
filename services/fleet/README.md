@@ -12,6 +12,9 @@ reach the vehicles. It has no arming, flight or driving commands.
 
 Vehicles are asked only while a page is open: status every 3 s, a picture at most every 2 s.
 
+`debug/manifest.json` with its JPEGs (format in `deepgis_xr/apps/fleet/debug.py`) shows as a panel under the vehicles;
+whatever computes them copies the pictures first and the manifest last.
+
 ## In the DeepGIS admin console, later
 Add `deepgis_xr.apps.fleet` to `INSTALLED_APPS`, include its `urls` and set `FLEET_CONFIG` and
 `FLEET_LOGOUT_URL`. The web host must reach the vehicles, and state is per process, so with several

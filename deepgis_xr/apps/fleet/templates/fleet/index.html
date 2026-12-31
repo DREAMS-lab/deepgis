@@ -19,14 +19,19 @@ h2{font-size:17px;margin:0;display:flex;justify-content:space-between;gap:12px;f
 .ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}.ctl span{min-width:70px;color:var(--dim)}
 button{font:inherit;padding:6px 12px;border:1px solid var(--line);border-radius:6px;background:var(--btn);color:var(--ink);cursor:pointer}button:disabled{opacity:.5;cursor:default}button:focus-visible,a:focus-visible{outline:2px solid var(--ok);outline-offset:2px}
 .msg{min-height:1.45em;margin-top:8px}a{color:inherit}details{margin-top:10px}ul{margin:4px 0;padding-left:20px}
+#debug{padding:0 20px 24px;max-width:1500px}#debug h2{justify-content:flex-start;align-items:baseline;margin-bottom:4px}#debug h2 .dim{font-size:14px;font-weight:400}
+.mets{display:flex;flex-wrap:wrap;gap:4px 24px;margin:0 0 12px}.mets div{display:flex;gap:8px}.mets dt{color:var(--dim)}.mets dd{margin:0;font-variant-numeric:tabular-nums}
+.shots{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:16px}.shots .wide{grid-column:1/-1}.shots img{display:block;width:100%;height:auto;border-radius:4px}.shots b{display:block;color:var(--ink);font-weight:600}
+.pose{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:16px 24px;align-items:center;margin:0 0 20px}.pose svg{width:100%;max-height:460px;background:var(--panel);border:1px solid var(--line);border-radius:8px}.pose td:nth-child(2){text-align:right;font-variant-numeric:tabular-nums}.pose h3{font-size:16px;margin:0 0 8px}.pose text{fill:var(--ink);font:600 13px system-ui,sans-serif}.pose .tick{fill:var(--dim);font-weight:400;font-size:12px}
 </style>
 </head>
 <body>
 <header><h1>Fleet control</h1><span id="sum" role="status">Checking vehicles</span>
 <form method="post" action="{{ logout_url }}">{% csrf_token %}<button>Sign out</button></form></header>
 <main id="fleet"></main>
+<section id="debug" hidden></section>
 <script>
-const LIVE = "{% url 'fleet:live' %}", CSRF = "{{ csrf_token }}", BASE = LIVE.replace(/live\/$/, '');
+const DEBUG = "{% url 'fleet:debug' %}", LIVE = "{% url 'fleet:live' %}", CSRF = "{{ csrf_token }}", BASE = LIVE.replace(/live\/$/, '');
 const cards = {}, WORD = {ok: 'OK', warn: 'Check', bad: 'Fault', off: 'Off'};
 const LABEL = {mode: 'Mode', sensors: 'Sensors', record: 'Recording'};
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
@@ -109,6 +114,50 @@ async function pictures() {
   })));
   setTimeout(pictures, 4000);
 }
+const SVG = 'http://www.w3.org/2000/svg', HUE = ['#2f7de1', '#d9730d', '#8a5cd6', '#1f9d74'];
+function sv(tag, at, text) { const e = document.createElementNS(SVG, tag); for (const k in at) e.setAttribute(k, at[k]); if (text != null) e.textContent = text; return e; }
+function side(v, a, b) { return `${Math.abs(v).toFixed(2)} m ${v >= 0 ? a : b}`; }
+function poseMap(d) {
+  const box = el('div', 'pose'), W = 640, H = 460, P = 46, xs = [], zs = [];
+  d.assets.forEach(a => { xs.push(a.x); zs.push(a.z); }); d.points.forEach(p => { xs.push(p[0]); zs.push(p[1]); });
+  const x0 = Math.min(...xs) - .3, x1 = Math.max(...xs) + .3, z0 = Math.min(...zs) - .3, z1 = Math.max(...zs) + .3;
+  const k = Math.min((W - 2 * P) / (x1 - x0), (H - 2 * P) / (z1 - z0)), X = x => W / 2 + (x - (x0 + x1) / 2) * k, Y = z => H / 2 - (z - (z0 + z1) / 2) * k;
+  const g = sv('svg', {viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Fleet positions from above'}), reach = Math.hypot(x1 - x0, z1 - z0) * .8;
+  d.assets.forEach((a, i) => { const e = s => { const t = (a.heading_deg + s * a.hfov_deg / 2) * Math.PI / 180; return `${X(a.x + reach * Math.sin(t))},${Y(a.z + reach * Math.cos(t))}`; };
+    g.append(sv('polygon', {points: `${X(a.x)},${Y(a.z)} ${e(-1)} ${e(1)}`, fill: HUE[i % 4], 'fill-opacity': .13, stroke: HUE[i % 4], 'stroke-opacity': .5})); });
+  d.points.forEach(p => g.append(sv('circle', {cx: X(p[0]), cy: Y(p[1]), r: p[2] ? 3.2 : 2, fill: p[2] ? '#d92d20' : 'currentColor', 'fill-opacity': p[2] ? .9 : .45})));
+  const ref = d.assets.find(a => a.id === d.reference) || d.assets[0], rows = [];
+  d.assets.forEach((a, i) => {
+    if (a !== ref) { g.append(sv('line', {x1: X(ref.x), y1: Y(ref.z), x2: X(a.x), y2: Y(a.z), stroke: 'currentColor', 'stroke-dasharray': '5 4'}));
+      const dx = a.x - ref.x, dz = a.z - ref.z, du = a.up - ref.up, dist = Math.hypot(dx, dz, du); let turn = ((a.heading_deg - ref.heading_deg + 540) % 360) - 180;
+      g.append(sv('text', {x: (X(ref.x) + X(a.x)) / 2 + 8, y: (Y(ref.z) + Y(a.z)) / 2 - 8}, `${dist.toFixed(2)} m`));
+      rows.push([`${a.name} from ${ref.name}`, `${dist.toFixed(2)} m (± ${d.spread_m.toFixed(2)})`], ['Sideways', side(dx, 'right', 'left')], ['Forward', side(dz, 'ahead', 'behind')], ['Height', side(du, 'above', 'below')], ['Turned', `${Math.abs(turn).toFixed(0)}° ${turn >= 0 ? 'right' : 'left'}`]); }
+    const t = a.heading_deg, cx = X(a.x), cy = Y(a.z);
+    g.append(sv('path', {d: 'M0,-13 L9,9 L0,4 L-9,9 Z', fill: HUE[i % 4], transform: `translate(${cx},${cy}) rotate(${t})`}), sv('text', {x: Math.min(cx + 14, W - 60), y: cy + 20}, a.name));
+  });
+  g.append(sv('line', {x1: 20, y1: H - 18, x2: 20 + k * .5, y2: H - 18, stroke: 'currentColor', 'stroke-width': 2}), sv('text', {x: 26 + k * .5, y: H - 14, class: 'tick'}, '0.5 m'));
+  const info = el('div'), t = el('table'); info.append(el('h3', '', 'Relative positions, from above'));
+  rows.forEach(r => { const tr = el('tr'); tr.append(el('td', '', r[0]), el('td', '', r[1])); t.append(tr); });
+  info.append(t, el('p', 'dim', 'Grey: features both robots see.' + (d.points.some(p => p[2]) ? ' Red: changed for both.' : '')), el('p', 'dim', d.note)); box.append(g, info); return box;
+}
+let shown = null, dbg = null;
+function ago(t) { const s = Math.max(0, Date.now() / 1000 - t); return s < 90 ? Math.round(s) + ' s ago' : s < 5400 ? Math.round(s / 60) + ' min ago' : s < 172800 ? Math.round(s / 3600) + ' h ago' : Math.round(s / 86400) + ' days ago'; }
+async function debug() {
+  if (document.hidden) return;
+  try { const r = await fetch(DEBUG); if (!r.ok) return; dbg = (await r.json()).debug; } catch (e) { return; }
+  const root = document.getElementById('debug'); root.hidden = !dbg; if (!dbg) return;
+  if (dbg.captured !== shown) {
+    shown = dbg.captured;
+    const h = el('h2'); h.append(el('span', '', dbg.title), el('span', 'dim'));
+    const m = el('dl', 'mets'); for (const [a, b] of dbg.metrics) { const d = el('div'); d.append(el('dt', '', a), el('dd', '', b)); m.append(d); }
+    const g = el('div', 'shots');
+    for (const i of dbg.images) { const f = el('figure'), a = el('a'), p = el('img'), c = el('figcaption'); a.href = p.src = `${DEBUG}${i.id}.jpg?t=${shown}`; a.target = '_blank'; p.alt = i.title;
+      p.onload = () => { if (p.naturalWidth > 1.8 * p.naturalHeight) f.className = 'wide'; }; a.append(p); c.append(el('b', '', i.title), i.caption); f.append(a, c); g.append(f); }
+    root.replaceChildren(h, m, ...(dbg.poses && dbg.poses.assets.length ? [poseMap(dbg.poses)] : []), g);
+  }
+  root.querySelector('h2 .dim').textContent = `${dbg.subtitle}, captured ${ago(dbg.captured)}`;
+}
+debug(); setInterval(debug, 10000);
 poll(); setInterval(poll, 3000); setTimeout(pictures, 1500);
 document.addEventListener('visibilitychange', poll);
 </script>

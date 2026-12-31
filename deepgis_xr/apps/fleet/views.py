@@ -9,7 +9,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST
 
-from . import live, registry
+from . import debug, live, registry
 from .adapters import ADAPTERS, VehicleError
 
 log = logging.getLogger(__name__)
@@ -56,6 +56,24 @@ def vehicle_frame(request, vid, cam):
         return HttpResponse(live.frame(vid, cam), content_type='image/jpeg')
     except VehicleError as e:
         return JsonResponse({'error': str(e)}, status=502)
+
+
+@never_cache
+@require_GET
+def debug_manifest(request):
+    return denied(request) or JsonResponse({'debug': debug.manifest()})
+
+
+@never_cache
+@require_GET
+def debug_image(request, image_id):
+    error = denied(request)
+    if error:
+        return error
+    data = debug.image(image_id)
+    if data is None:
+        return JsonResponse({'error': 'No such image'}, status=404)
+    return HttpResponse(data, content_type='image/jpeg')
 
 
 @never_cache

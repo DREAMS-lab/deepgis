@@ -17,6 +17,7 @@ for name, path in (('deepgis_xr', ROOT / 'deepgis_xr'), ('deepgis_xr.apps', ROOT
     sys.modules[name] = module
 tmp = tempfile.mkdtemp()
 os.environ.update(SECRET_KEY='test', ALLOWED_HOSTS='testserver', FLEET_DATA=tmp, FLEET_CONFIG=tmp + '/fleet.json',
+                  FLEET_DEBUG_DIR=tmp + '/debug',
                   DJANGO_SETTINGS_MODULE='fleet_site.settings', T_TOKEN='good-token')
 
 seen = []
@@ -154,6 +155,29 @@ class FleetTest(unittest.TestCase):
         self.assertEqual(len(seen), 1)
         self.assertEqual(c.get('/fleet/api/vehicles/r/frame/right.jpg').status_code, 502)
         self.assertEqual(c.get('/fleet/api/vehicles/r/frame/other.jpg').status_code, 404)
+
+    def test_debug(self):
+        c, folder = client('op'), Path(tmp, 'debug')
+        self.assertIsNone(c.get('/fleet/api/debug/').json()['debug'])
+        folder.mkdir()
+        (folder / 'a.jpg').write_bytes(JPEG)
+        (folder / 'secret.jpg').write_bytes(JPEG)
+        (folder / 'manifest.json').write_text(json.dumps({'title': 'T', 'captured': 5, 'metrics': [['m', 1]],
+                                                          'images': [{'id': 'a'}, {'id': '../a'}, {'id': 'gone'}]}))
+        d = c.get('/fleet/api/debug/').json()['debug']
+        self.assertEqual([i['id'] for i in d['images']], ['a', 'gone'])
+        self.assertEqual([c.get(f'/fleet/api/debug/{i}.jpg').status_code for i in ('a', 'gone', 'secret', '..%2Fa')], [200, 404, 404, 404])
+        self.assertEqual(client().get('/fleet/api/debug/').status_code, 401)
+        self.assertEqual(client('visitor').get('/fleet/api/debug/a.jpg').status_code, 403)
+        self.assertIsNone(d['poses'])
+        a = {'id': 'r', 'name': 'R', 'x': 1, 'z': 2, 'up': 0, 'heading_deg': 5, 'hfov_deg': 60}
+        for x, ok in ((1, True), (float('nan'), False), ('q', False)):
+            (folder / 'manifest.json').write_text(json.dumps({'title': 'T', 'captured': 5, 'images': [], 'poses': {
+                'reference': 'r', 'assets': [{**a, 'x': x}], 'points': [[0, 1, 1]]}}))
+            d = c.get('/fleet/api/debug/').json()['debug']
+            self.assertEqual(d is not None, ok)
+        (folder / 'manifest.json').write_text('[]')
+        self.assertIsNone(c.get('/fleet/api/debug/').json()['debug'])
 
     def test_login_limit(self):
         c = client()

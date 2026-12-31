@@ -7,6 +7,7 @@ SECRET_KEY = os.environ['SECRET_KEY']
 DEBUG = False
 ALLOWED_HOSTS = [h.strip() for h in os.environ['ALLOWED_HOSTS'].split(',') if h.strip()]
 FLEET_CONFIG = os.environ.get('FLEET_CONFIG', '/config/fleet.json')
+FLEET_DEBUG_DIR = os.environ.get('FLEET_DEBUG_DIR', '/debug')
 
 INSTALLED_APPS = ['django.contrib.auth', 'django.contrib.contenttypes', 'django.contrib.sessions',
                   'deepgis_xr.apps.fleet']
