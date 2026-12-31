@@ -21,3 +21,14 @@ Add `deepgis_xr.apps.fleet` to `INSTALLED_APPS`, include its `urls` and set `FLE
 workers either keep this service and proxy to it, or move `live.py` to the shared `live` cache.
 
 Tests: `docker run --rm -v "$PWD:/src:ro" -w /src/services/fleet python:3.12-slim sh -c "pip install -q -r requirements.txt && python -m unittest discover -s tests"`
+
+## Scene inventory (`/inventory/`)
+
+What people know is where: totes in a field experiment, parts of a sculpture, tools in the lab. Code in
+`deepgis_xr/apps/inventory`; state is worked out in `state.py` from an append-only list of events (place, join, part,
+alter, remove, check), so any past moment can be asked for and phones or vehicles can log without a connection.
+
+- The scene store (`sg_*`) holds what sensors inferred. This holds what people recorded. Compare them; do not merge them.
+- A run can be sealed: only its keeper sees its events until someone else has recorded findings, which then cannot change.
+  This guards against peeking through the site, not against someone with access to the database file.
+- Positions are metres in the scene's own frame; name the map and its version in `frame`.

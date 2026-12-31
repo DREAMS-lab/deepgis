@@ -10,7 +10,7 @@ FLEET_CONFIG = os.environ.get('FLEET_CONFIG', '/config/fleet.json')
 FLEET_DEBUG_DIR = os.environ.get('FLEET_DEBUG_DIR', '/debug')
 
 INSTALLED_APPS = ['django.contrib.auth', 'django.contrib.contenttypes', 'django.contrib.sessions',
-                  'deepgis_xr.apps.fleet']
+                  'deepgis_xr.apps.fleet', 'deepgis_xr.apps.inventory']
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',

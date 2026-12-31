@@ -7,6 +7,7 @@ RUN pip install --no-cache-dir -r /tmp/requirements.txt && useradd --uid 1001 fl
 WORKDIR /app
 RUN mkdir -p deepgis_xr/apps && touch deepgis_xr/__init__.py deepgis_xr/apps/__init__.py
 COPY deepgis_xr/apps/fleet deepgis_xr/apps/fleet
+COPY deepgis_xr/apps/inventory deepgis_xr/apps/inventory
 COPY services/fleet/fleet_site fleet_site
 USER fleet
 EXPOSE 8096

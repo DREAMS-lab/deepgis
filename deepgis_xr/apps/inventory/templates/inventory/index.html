@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scene inventory | DeepGIS</title>
+<style>
+:root{--bg:#f4f5f3;--panel:#fff;--ink:#1c2320;--dim:#5d6863;--line:#d9ddd9;--ok:#1f7a4d;--warn:#9a6200;--bad:#b3261e;--btn:#e9ece9;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#141816;--panel:#1d2320;--ink:#e6ebe8;--dim:#9aa6a0;--line:#333c37;--ok:#5cc48e;--warn:#e0a94a;--bad:#ff8a80;--btn:#2b332f}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif}
+header{display:flex;align-items:center;gap:16px;padding:12px 20px;border-bottom:1px solid var(--line);background:var(--panel)}
+h1{font-size:18px;margin:0}header form{margin-left:auto}#sum{color:var(--dim)}
+header{flex-wrap:wrap}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:16px;padding:16px 20px;max-width:1500px;align-items:start}
+section{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px;min-width:0}h2{font-size:17px;margin:0 0 10px}h3{font-size:15px;margin:16px 0 6px}
+label{display:block;margin:10px 0 0;color:var(--dim);font-size:14px}input,select{font:inherit;width:100%;padding:9px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
+.row{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}header select{width:auto;padding:6px}
+button{font:inherit;padding:9px 14px;border:1px solid var(--line);border-radius:6px;background:var(--btn);color:var(--ink);cursor:pointer}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--ok);outline-offset:1px}
+.go{width:100%;margin-top:14px;background:var(--ok);color:var(--panel);border-color:var(--ok);font-weight:600}.dim{color:var(--dim)}.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+table{width:100%;border-collapse:collapse}td,th{padding:5px 8px 5px 0;border-top:1px solid var(--line);text-align:left;vertical-align:top;overflow-wrap:anywhere}th{font-weight:600;color:var(--dim);font-size:13px}.n{font-variant-numeric:tabular-nums;white-space:nowrap}
+svg{width:100%;height:auto;max-height:440px;background:var(--bg);border-radius:6px}svg text{fill:var(--ink);font:12px system-ui,sans-serif}[hidden]{display:none!important}#msg{min-height:1.5em;margin-top:8px}
+</style>
+</head>
+<body>
+<header><h1>Scene inventory</h1><label for="scene" style="margin:0">Scene</label><select id="scene"></select><span id="net" class="dim" role="status"></span>
+<form method="post" action="{{ logout_url }}">{% csrf_token %}<button>Sign out</button></form></header>
+<main>
+<section><h2>Log what you did</h2>
+<form id="log">
+<label>Action<select name="action"><option value="place">Placed or moved</option><option value="alter">Changed in place</option><option value="remove">Removed</option><option value="join">Attached to something</option><option value="part">Detached</option><option value="check">Checked, no change</option></select></label>
+<label>Object<select name="item"></select></label>
+<label data-for="join">Attached to<select name="parent"></select></label>
+<div class="row" data-for="place join"><label>x (m)<input name="x" inputmode="decimal"></label><label>y (m)<input name="y" inputmode="decimal"></label><label>z (m)<input name="z" inputmode="decimal"></label><label>Turn (°)<input name="yaw" inputmode="decimal"></label></div>
+<label data-for="alter">What changed, as name=value<input name="attrs" placeholder="lid=yellow"></label>
+<label>Experiment<select name="run"></select></label>
+<label>Note<input name="note" maxlength="300"></label>
+<button class="go">Log it now</button><div id="msg" role="status"></div>
+</form>
+<div id="refused" class="bad" hidden><h3>Not accepted</h3><ul></ul><button type="button">Clear this list</button></div>
+<h3>Add an object</h3>
+<form id="item"><label>Name<input name="name" required maxlength="120"></label><label>Short code<input name="slug" required pattern="[A-Za-z0-9_\-]+" maxlength="60" placeholder="tote-small-1"></label><label>Kind<input name="kind" maxlength="60" placeholder="tote"></label>
+<div class="row" style="grid-template-columns:repeat(3,1fr)"><label>Length (mm)<input name="l" inputmode="decimal"></label><label>Width<input name="w" inputmode="decimal"></label><label>Height<input name="h" inputmode="decimal"></label></div><p><button>Add object</button></p></form>
+</section>
+<section><h2>In this scene</h2><p id="frame" class="dim"></p><p id="sealed" class="warn" hidden>A sealed experiment is running here. Its changes stay hidden until findings are recorded.</p><svg id="plan" viewBox="0 0 400 300" role="img" aria-label="Plan of the scene from above"></svg><table id="here"></table></section>
+<section><h2>Latest events</h2><table id="events"></table></section>
+</main>
+<script>
+const API = "{% url 'inventory:overview' %}", CSRF = "{{ csrf_token }}", $ = q => document.querySelector(q), KEY = 'inventory-queue';
+let all = {scenes: [], items: [], runs: []};
+function el(tag, text, cls) { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; }
+const queue = () => JSON.parse(localStorage.getItem(KEY) || '[]'), keep = q => localStorage.setItem(KEY, JSON.stringify(q));
+const refused = () => JSON.parse(localStorage.getItem(KEY + '-refused') || '[]');
+const newId = () => { const b = crypto.getRandomValues(new Uint8Array(16)); b[6] = b[6] & 15 | 64; b[8] = b[8] & 63 | 128; return [...b].map((v, i) => ([4, 6, 8, 10].includes(i) ? '-' : '') + v.toString(16).padStart(2, '0')).join(''); };
+async function call(path, data) {
+  const r = await fetch(API + path, data ? {method: 'POST', headers: {'X-CSRFToken': CSRF, 'Content-Type': 'application/json'}, body: JSON.stringify(data)} : {});
+  const j = await r.json(); if (!r.ok) throw Object.assign(new Error(j.error), {refused: r.status < 500 && r.status !== 401}); return j;
+}
+function say(text, cls) { $('#msg').textContent = text; $('#msg').className = cls || ''; }
+function fill(sel, rows, first) { const v = sel.value; sel.replaceChildren(...(first ? [new Option(first, '')] : []), ...rows.map(r => new Option(r.name || r.slug, r.slug))); if ([...sel.options].some(o => o.value === v)) sel.value = v; }
+let sending = false;
+async function flush() {                      // oldest first; the event ids make a repeated send harmless
+  if (sending) return; sending = true;
+  try { while (queue().length) { const q = queue();
+    try { await call('events/', q[0]); } catch (e) { if (!e.refused) break; localStorage.setItem(KEY + '-refused', JSON.stringify([...refused(), {...q[0], why: e.message}])); }
+    keep(queue().filter(x => x.id !== q[0].id)); } } finally { sending = false; }
+  const bad = refused(); $('#refused').hidden = !bad.length; $('#refused ul').replaceChildren(...bad.map(b => el('li', `${new Date(b.at).toLocaleString()}: ${b.action} ${b.item}. ${b.why}`)));
+  const n = queue().length; $('#net').textContent = n ? `${n} waiting to send` : ''; $('#net').className = n ? 'warn' : 'dim';
+}
+async function load() {
+  try { all = await call(''); } catch (e) { const n = queue().length; $('#net').textContent = 'No connection' + (n ? `, ${n} waiting to send` : ''); return; }
+  fill($('#scene'), all.scenes); fill($('[name=item]'), all.items); fill($('[name=parent]'), all.items); const s = $('#scene').value;
+  fill($('[name=run]'), all.runs.filter(r => r.mine && r.scene === s && !r.findings).map(r => ({slug: r.slug, name: r.slug + (r.sealed ? ' (sealed)' : '')})), 'None');
+  const mine = all.runs.find(r => r.mine && r.sealed && r.scene === s && !r.findings); if (mine) $('[name=run]').value = mine.slug;
+  if (!s) return;
+  const [st, ev] = await Promise.all([call(`scenes/${s}/state/`), call(`scenes/${s}/events/`)]);
+  $('#frame').textContent = st.frame ? 'Positions in ' + st.frame : ''; $('#sealed').hidden = !st.sealed_run;
+  const name = Object.fromEntries(all.items.map(i => [i.slug, i.name])), rows = Object.entries(st.items);
+  const head = (...t) => { const r = el('tr'); t.forEach(x => r.append(el('th', x))); return r; };
+  $('#here').replaceChildren(rows.length ? head('Object', 'Position (m)', 'State') : el('tr', 'Nothing recorded here yet'), ...rows.map(([k, v]) => { const r = el('tr'); r.append(el('td', name[k] || k), el('td', ['x', 'y', 'z'].map(a => v.pose[a].toFixed(2)).join(', '), 'n'), el('td', [v.parent && 'part of ' + (name[v.parent] || v.parent), ...Object.entries(v.attrs).map(([a, b]) => a + ': ' + b)].filter(Boolean).join(', '))); return r; }));
+  $('#events').replaceChildren(ev.events.length ? head('Time', 'What', 'Who') : el('tr', 'No events yet'), ...ev.events.map(e => { const r = el('tr'); r.append(el('td', new Date(e.at).toLocaleString([], {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit'}), 'n'), el('td', `${e.action} ${name[e.item] || e.item}` + (e.note ? ': ' + e.note : '')), el('td', e.by)); return r; }));
+  plan(rows, name);
+}
+function plan(rows, name) {
+  const NS = 'http://www.w3.org/2000/svg', g = $('#plan'), n = (t, a, x) => { const e = document.createElementNS(NS, t); for (const k in a) e.setAttribute(k, a[k]); if (x != null) e.textContent = x; g.append(e); };
+  g.replaceChildren(); if (!rows.length) return;
+  const size = Object.fromEntries(all.items.map(i => [i.slug, i.size_mm])), half = i => Math.hypot(...(size[i] || [200, 200]).slice(0, 2)) / 2000, ends = a => rows.flatMap(([i, v]) => [v.pose[a] - half(i), v.pose[a] + half(i)]), X = ends('x'), Y = ends('y');
+  const cx = (Math.min(...X) + Math.max(...X)) / 2, cy = (Math.min(...Y) + Math.max(...Y)) / 2, k = Math.min(340 / Math.max(Math.max(...X) - Math.min(...X), 1.5), 220 / Math.max(Math.max(...Y) - Math.min(...Y), 1.2));
+  for (const [i, v] of rows) { const x = 200 + (v.pose.x - cx) * k, y = 135 - (v.pose.y - cy) * k, [l, w] = size[i] || [200, 200], a = Math.max(l / 1000 * k, 6), b = Math.max(w / 1000 * k, 6);
+    n('rect', {x: x - a / 2, y: y - b / 2, width: a, height: b, transform: `rotate(${-v.pose.yaw} ${x} ${y})`, fill: 'var(--ok)', 'fill-opacity': .35, stroke: 'var(--ok)'}); n('text', {x, y: y + 4, 'text-anchor': 'middle'}, name[i] || i); }
+  const step = [.1, .5, 1, 2, 5, 10].find(m => m * k > 45) || 20; n('path', {d: `M20 285h${step * k}`, stroke: 'var(--ink)', 'stroke-width': 2}); n('text', {x: 20, y: 278}, step + ' m');
+}
+function fields() { const a = $('[name=action]').value; document.querySelectorAll('[data-for]').forEach(e => e.hidden = !e.dataset.for.split(' ').includes(a)); }
+$('[name=action]').onchange = fields; $('#scene').onchange = load;
+$('#log').onsubmit = async ev => {
+  ev.preventDefault(); const f = Object.fromEntries(new FormData(ev.target)), d = {id: newId(), at: new Date().toISOString(), action: f.action, item: f.item, note: f.note}, bad = [];
+  if (!f.item) return say('Add an object first', 'bad');
+  if (f.run) d.run = f.run;
+  if (f.action === 'place') d.scene = $('#scene').value; if (f.action === 'join') d.parent = f.parent;
+  if (['place', 'join'].includes(f.action)) for (const k of ['x', 'y', 'z', 'yaw']) if (f[k].trim()) { d[k] = Number(f[k].replace(',', '.')); if (!Number.isFinite(d[k])) bad.push(k); }
+  if (f.action === 'alter') { d.attrs = Object.fromEntries(f.attrs.split(',').map(p => p.split('=').map(s => s.trim())).filter(p => p.length === 2 && p[0])); if (!Object.keys(d.attrs).length) bad.push('what changed'); }
+  if (f.action === 'place' && (d.x == null || d.y == null)) bad.push('x and y');
+  if (bad.length) return say('Please check: ' + bad.join(', '), 'bad');
+  keep([...queue(), d]); say('Logged at ' + new Date(d.at).toLocaleTimeString(), 'ok'); ev.target.note.value = ''; await flush(); load();
+};
+$('#item').onsubmit = async ev => {
+  ev.preventDefault(); const f = Object.fromEntries(new FormData(ev.target)), s = [f.l, f.w, f.h].map(Number);
+  try { await call('items/', {name: f.name, slug: f.slug, kind: f.kind, size_mm: s.every(v => v > 0) ? s : null}); ev.target.reset(); say('Object added', 'ok'); load(); } catch (e) { say(e.message, 'bad'); }
+};
+$('#refused button').onclick = () => { if (confirm('Clear the entries that were not accepted?')) { localStorage.removeItem(KEY + '-refused'); flush(); } };
+fields(); flush().then(load); setInterval(() => flush().then(load), 15000);
+</script>
+</body>
+</html>

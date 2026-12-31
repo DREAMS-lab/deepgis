@@ -11,4 +11,5 @@ urlpatterns = [
     path('login/', ThrottledLogin.as_view(), name='login'),
     path('logout/', LogoutView.as_view(), name='logout'),
     path('fleet/', include('deepgis_xr.apps.fleet.urls')),
+    path('inventory/', include('deepgis_xr.apps.inventory.urls')),
 ]
