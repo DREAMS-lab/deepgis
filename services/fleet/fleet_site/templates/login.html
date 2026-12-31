@@ -1,0 +1,9 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in | Fleet control</title>
+<style>:root{color-scheme:light dark}body{font:16px/1.5 system-ui,sans-serif;display:grid;place-items:center;min-height:90vh;margin:0}form{display:grid;gap:10px;width:min(300px,90vw)}input,button{font:inherit;padding:8px}h1{font-size:20px;margin:0}</style></head>
+<body><form method="post">{% csrf_token %}<h1>Fleet control</h1>
+{% if form.errors %}<div role="alert">Wrong user name or password.</div>{% endif %}
+<label>User name<br><input name="username" autocomplete="username" autofocus required style="width:100%;box-sizing:border-box"></label>
+<label>Password<br><input name="password" type="password" autocomplete="current-password" required style="width:100%;box-sizing:border-box"></label>
+<button>Sign in</button></form></body></html>

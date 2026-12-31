@@ -1,0 +1,11 @@
+{
+  "vehicles": [
+    {"id": "my-rover", "name": "My rover", "platform": "rover", "adapter": "rover-vcs",
+     "url": "http://ROVER:8000", "video_url": "http://ROVER:8080", "console_url": "http://ROVER:8000/",
+     "cameras": [{"id": "right", "name": "Right camera", "topic": "/stereo/right/image_raw", "health": "right"}]},
+    {"id": "my-drone", "name": "My drone", "platform": "multirotor", "adapter": "uas-vcs",
+     "url": "http://DRONE:8000", "console_url": "http://DRONE:8000/", "token_env": "MY_DRONE_TOKEN",
+     "cameras": [{"id": "left", "name": "Left camera", "topic": "left"},
+                 {"id": "event", "name": "Event camera", "topic": "event"}]}
+  ]
+}

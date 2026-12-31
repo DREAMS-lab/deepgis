@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fleet control | DeepGIS</title>
+<style>
+:root{--bg:#f4f5f3;--panel:#fff;--ink:#1c2320;--dim:#5d6863;--line:#d9ddd9;--ok:#1f7a4d;--warn:#9a6200;--bad:#b3261e;--btn:#e9ece9;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#141816;--panel:#1d2320;--ink:#e6ebe8;--dim:#9aa6a0;--line:#333c37;--ok:#5cc48e;--warn:#e0a94a;--bad:#ff8a80;--btn:#2b332f}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif}
+header{display:flex;align-items:center;gap:16px;padding:12px 20px;border-bottom:1px solid var(--line);background:var(--panel)}
+h1{font-size:18px;margin:0}header form{margin-left:auto}#sum{color:var(--dim)}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:16px;padding:16px 20px;max-width:1500px}
+article{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px;min-width:0}
+h2{font-size:17px;margin:0;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.dim{color:var(--dim)}.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}.off{color:var(--dim)}
+.facts{margin:4px 0 12px;color:var(--dim)}table{width:100%;border-collapse:collapse}td{padding:4px 8px 4px 0;border-top:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}td:nth-child(2){white-space:nowrap}
+.cams{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin:12px 0}figure{margin:0;min-width:0}figcaption{font-size:13px;color:var(--dim)}
+.pic{aspect-ratio:4/3;background:var(--bg);border-radius:4px;display:grid;place-items:center;overflow:hidden;color:var(--dim);font-size:13px}.pic img{width:100%;height:100%;object-fit:contain}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}.ctl span{min-width:70px;color:var(--dim)}
+button{font:inherit;padding:6px 12px;border:1px solid var(--line);border-radius:6px;background:var(--btn);color:var(--ink);cursor:pointer}button:disabled{opacity:.5;cursor:default}button:focus-visible,a:focus-visible{outline:2px solid var(--ok);outline-offset:2px}
+.msg{min-height:1.45em;margin-top:8px}a{color:inherit}details{margin-top:10px}ul{margin:4px 0;padding-left:20px}
+</style>
+</head>
+<body>
+<header><h1>Fleet control</h1><span id="sum" role="status">Checking vehicles</span>
+<form method="post" action="{{ logout_url }}">{% csrf_token %}<button>Sign out</button></form></header>
+<main id="fleet"></main>
+<script>
+const LIVE = "{% url 'fleet:live' %}", CSRF = "{{ csrf_token }}", BASE = LIVE.replace(/live\/$/, '');
+const cards = {}, WORD = {ok: 'OK', warn: 'Check', bad: 'Fault', off: 'Off'};
+const LABEL = {mode: 'Mode', sensors: 'Sensors', record: 'Recording'};
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+
+function card(v) {
+  const c = {root: el('article'), head: el('h2'), facts: el('p', 'facts'), cams: el('div', 'cams'), pics: {},
+             table: el('table'), ctl: el('div'), msg: el('div', 'msg'), alerts: el('details'), buttons: [], pending: false};
+  c.msg.setAttribute('role', 'status');
+  for (const [action, values] of Object.entries(v.actions)) {
+    const row = el('div', 'ctl'); row.append(el('span', '', LABEL[action] || action));
+    for (const value of values) {
+      const b = el('button', '', value[0].toUpperCase() + value.slice(1));
+      b.onclick = () => act(v, c, action, value);
+      c.buttons.push([b, action, value]); row.append(b);
+    }
+    c.ctl.append(row);
+  }
+  c.root.append(c.head, c.facts, c.cams, c.table, c.alerts, c.ctl, c.msg);
+  document.getElementById('fleet').append(c.root);
+  return c;
+}
+
+async function act(v, c, action, value) {
+  if (!confirm(`${v.name}: ${(LABEL[action] || action).toLowerCase()} ${value}?`)) return;
+  c.pending = true; buttons(c, true); c.msg.className = 'msg'; c.msg.textContent = 'Sending';
+  try {
+    const r = await fetch(`${BASE}${v.id}/action/`, {method: 'POST', headers: {'X-CSRFToken': CSRF, 'Content-Type': 'application/json'},
+                          body: JSON.stringify({action, value})});
+    const j = await r.json(); c.msg.textContent = j.message || j.error; c.msg.className = 'msg ' + (r.ok ? 'ok' : 'bad');
+  } catch (e) { c.msg.textContent = 'No answer: the action may or may not have run'; c.msg.className = 'msg bad'; }
+  c.pending = false; poll();
+}
+function buttons(c, off) { for (const [b] of c.buttons) b.disabled = off; }
+
+function show(v) {
+  const c = cards[v.id] ||= card(v), s = v.status;
+  const state = v.link === 'online' ? (WORD[s.level] || 'Off') : v.link === 'checking' ? 'Checking' : 'Offline';
+  c.head.replaceChildren(el('span', '', v.name), el('span', v.link === 'offline' ? 'bad' : s ? s.level : 'off', state));
+  const f = [v.platform];
+  if (s) {
+    if (s.mode) f.push('mode: ' + s.mode + (s.busy ? ' (changing)' : ''));
+    f.push(s.recording ? 'RECORDING' : 'not recording');
+    if (s.armed != null) f.push(s.armed ? 'ARMED' : 'disarmed');
+    if (s.free_gb != null) f.push(s.free_gb + ' GB free');
+    if (s.temp_c != null) f.push(s.temp_c + ' °C');
+    if (s.note) f.push(s.note);
+  } else if (v.error) f.push(v.error);
+  c.facts.textContent = f.join(' · ');
+  if (v.console) { const a = el('a', '', 'on-board page'); a.href = v.console; a.target = '_blank'; a.rel = 'noopener'; c.facts.append(' · ', a); }
+  c.table.replaceChildren(...(s ? s.items : []).map(i => { const r = el('tr'); r.append(el('td', '', i.label), el('td', i.level, WORD[i.level]), el('td', 'dim', i.text)); return r; }));
+  const open = c.alerts.open; c.alerts.hidden = !(s && s.alerts.length);
+  if (s) { const u = el('ul'); s.alerts.forEach(a => u.append(el('li', '', a))); c.alerts.replaceChildren(el('summary', '', `${s.alerts.length} messages from the vehicle`), u); c.alerts.open = open; }
+  c.live = {};
+  for (const cam of s ? s.cameras : []) {
+    if (!c.pics[cam.id]) { const g = el('figure'), p = el('div', 'pic'); g.append(p, el('figcaption', '', cam.name)); c.cams.append(g); c.pics[cam.id] = p; }
+    c.live[cam.id] = cam.live;
+    if (!cam.live) c.pics[cam.id].textContent = 'Camera off';
+  }
+  if (!s) for (const p of Object.values(c.pics)) p.textContent = 'No link';
+  buttons(c, c.pending || !s || s.busy);
+}
+
+async function poll() {
+  if (document.hidden) return;
+  try {
+    const r = await fetch(LIVE);
+    if (r.status === 401 || r.status === 403) { location.reload(); return; }
+    if (!r.ok) throw new Error(r.status);
+    const vs = (await r.json()).vehicles; vs.forEach(show);
+    document.getElementById('sum').textContent = `${vs.filter(v => v.link === 'online').length} of ${vs.length} online`;
+  } catch (e) { document.getElementById('sum').textContent = 'Lost contact with the fleet server: what is shown is old'; Object.values(cards).forEach(c => buttons(c, true)); }
+}
+async function pictures() {
+  if (!document.hidden) await Promise.all(Object.entries(cards).flatMap(([id, c]) => Object.entries(c.live || {}).filter(x => x[1]).map(async ([cam]) => {
+    try {
+      const r = await fetch(`${BASE}${id}/frame/${cam}.jpg`); if (!r.ok) throw new Error((await r.json()).error);
+      const img = new Image(); img.alt = `${id} ${cam} camera`; img.src = URL.createObjectURL(await r.blob()); await img.decode();
+      if (c.live[cam]) c.pics[cam].replaceChildren(img); URL.revokeObjectURL(img.src);
+    } catch (e) { if (c.live[cam]) c.pics[cam].textContent = e.message || 'No picture'; }
+  })));
+  setTimeout(pictures, 4000);
+}
+poll(); setInterval(poll, 3000); setTimeout(pictures, 1500);
+document.addEventListener('visibilitychange', poll);
+</script>
+</body>
+</html>
